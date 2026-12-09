@@ -2,15 +2,17 @@ import { useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type 
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, ProWaitingArt, TextField, useTheme } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, Power, Zap } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, Power } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle } from 'react-native-svg';
 
 import { BOOKABLE_TRADES } from '../Booking/BookingDraft';
 import { formatSlotTime, getLocalizedText } from '../Booking/BookingFormatters';
 import { TradeIcon } from '../Booking/BookingComponents';
+import { TicketStatus } from '../Components/JobTicket';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'started'];
@@ -42,7 +44,8 @@ export function ProHomeScreen() {
   else if (profile.status !== 'active') body = <ReviewView />;
   else body = <ActiveView profile={profile} onChange={setProfile} />;
 
-  return <SafeAreaView style={[styles.root, { backgroundColor: colors.background }]}>{body}</SafeAreaView>;
+  const dark = !!profile && profile.status === 'active' && profile.isOnline;
+  return <SafeAreaView style={[styles.root, { backgroundColor: dark ? colors.night : colors.background }]}>{body}</SafeAreaView>;
 }
 
 function ErrorBlock({ error, onRetry }: { error: unknown; onRetry: () => void }) {
@@ -76,7 +79,7 @@ function ApplyView({ onDone }: { onDone: () => void }) {
   const pro = useProClient();
   const { account } = useAuth();
   const { t } = useTranslation();
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing, radius, shadows } = useTheme();
   const [trades, setTrades] = useState<Trade[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,8 +106,11 @@ function ApplyView({ onDone }: { onDone: () => void }) {
           <View />
           <SignOutButton />
         </View>
-        <Animated.View entering={FadeInDown.duration(400)} style={{ alignItems: 'center', gap: spacing.md }}>
-          <ProWaitingArt width={180} />
+        <Animated.View
+          entering={FadeInDown.duration(400)}
+          style={{ alignItems: 'center', gap: spacing.md, backgroundColor: colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.xl }}
+        >
+          <ProWaitingArt width={160} />
           <AppText variant="title" align="center" accessibilityRole="header">
             {t('pro.applyTitle')}
           </AppText>
@@ -121,14 +127,17 @@ function ApplyView({ onDone }: { onDone: () => void }) {
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: selected }}
                 onPress={() => toggle(trade)}
-                style={[
+                style={({ pressed }) => [
                   styles.tradeTile,
                   {
                     gap: spacing.sm,
                     padding: spacing.lg,
                     borderRadius: radius.lg,
+                    borderWidth: selected ? 2 : 1,
                     borderColor: selected ? colors.primary : colors.border,
-                    backgroundColor: selected ? colors.primarySoft : colors.surface,
+                    backgroundColor: selected ? colors.accentSoft : pressed ? colors.background : colors.surface,
+                    boxShadow: selected ? shadows.raised : shadows.card,
+                    transform: [{ scale: pressed ? 0.98 : 1 }],
                   },
                 ]}
               >
@@ -146,7 +155,7 @@ function ApplyView({ onDone }: { onDone: () => void }) {
           })}
         </View>
       </ScrollView>
-      <View style={{ padding: spacing.xl, gap: spacing.sm }}>
+      <View style={{ padding: spacing.xl, paddingTop: spacing.lg, gap: spacing.sm, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}>
         {error ? (
           <AppText variant="caption" tone="danger" align="center">
             {error}
@@ -160,28 +169,46 @@ function ApplyView({ onDone }: { onDone: () => void }) {
 
 function ReviewView() {
   const { t } = useTranslation();
-  const { spacing } = useTheme();
+  const { colors, spacing, radius, shadows } = useTheme();
   return (
     <View style={{ padding: spacing.xl, gap: spacing.lg }}>
       <View style={styles.rowBetween}>
         <View />
         <SignOutButton />
       </View>
-      <View style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing['2xl'] }}>
-        <ProWaitingArt width={200} />
-        <AppText variant="title" align="center" accessibilityRole="header">
-          {t('pro.reviewTitle')}
-        </AppText>
+      <Animated.View
+        entering={FadeInDown.duration(400)}
+        style={{
+          alignItems: 'center',
+          gap: spacing.md,
+          marginTop: spacing.xl,
+          backgroundColor: colors.surface,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: radius.xl,
+          padding: spacing.xl,
+          boxShadow: shadows.card,
+        }}
+      >
+        <View style={{ backgroundColor: colors.surfaceRaised, borderRadius: radius.lg, padding: spacing.lg, alignSelf: 'stretch', alignItems: 'center' }}>
+          <ProWaitingArt width={180} />
+        </View>
+        <View style={[styles.row, { gap: spacing.sm }]}>
+          <Clock color={colors.primary} size={22} />
+          <AppText variant="title" align="center" accessibilityRole="header" style={{ flexShrink: 1 }}>
+            {t('pro.reviewTitle')}
+          </AppText>
+        </View>
         <AppText tone="muted" align="center">
           {t('pro.reviewBody')}
         </AppText>
-      </View>
+      </Animated.View>
     </View>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Active pro: online toggle, live alerts, current job
+// Active pro: online toggle, live alerts, current job. The screen turns dark while online.
 // ---------------------------------------------------------------------------
 function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: ProProfile) => void }) {
   const pro = useProClient();
@@ -214,18 +241,19 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
 
   const online = profile.isOnline;
   const name = account?.fullName?.split(' ')[0] ?? '';
+  const fg = online ? colors.onInk : colors.text;
+  const fgMuted = online ? colors.onInkMuted : colors.textMuted;
 
   return (
-    <View style={styles.root}>
-      {/* Header with the online switch */}
-      <View style={[styles.header, { backgroundColor: online ? colors.primary : colors.surface, borderColor: colors.border, padding: spacing.lg, gap: spacing.md }]}>
+    <View style={[styles.root, { backgroundColor: online ? colors.night : colors.background }]}>
+      <View style={{ padding: spacing.lg, gap: spacing.lg }}>
         <View style={styles.rowBetween}>
           <View style={{ flex: 1 }}>
-            <AppText variant="heading" tone={online ? 'onPrimary' : 'default'}>
+            <AppText variant="title" accessibilityRole="header" style={{ color: fg }}>
               {name ? t('home.greetingName', { name }) : t('home.pro.greeting')}
             </AppText>
-            <AppText variant="caption" tone={online ? 'onPrimary' : 'muted'}>
-              {t('pro.levelBadge', { level: profile.level })} · {profile.trades.map((tr) => t(`trades.${tr}`)).join(', ')}
+            <AppText variant="caption" style={{ color: fgMuted }}>
+              {t('pro.levelBadge', { level: profile.level })}, {profile.trades.map((tr) => t(`trades.${tr}`)).join(', ')}
             </AppText>
           </View>
           <SignOutButton onDark={online} />
@@ -236,28 +264,29 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
           accessibilityLabel={online ? t('pro.goOffline') : t('pro.goOnline')}
           disabled={toggling}
           onPress={toggleOnline}
-          style={[
-            styles.switch,
-            { borderRadius: radius.pill, backgroundColor: online ? colors.primaryPressed : colors.surfaceRaised, borderColor: online ? colors.onPrimary : colors.border },
-          ]}
+          style={[styles.switch, { borderRadius: radius.pill, backgroundColor: online ? colors.accent : colors.surfaceRaised }]}
         >
-          <View style={[styles.knob, { backgroundColor: online ? colors.success : colors.textFaint, alignSelf: online ? 'flex-end' : 'flex-start' }]}>
-            {toggling ? <ActivityIndicator color={colors.onPrimary} size="small" /> : <Power color={colors.onPrimary} size={20} />}
+          <View style={[styles.knob, { backgroundColor: online ? colors.night : colors.primary, alignSelf: online ? 'flex-end' : 'flex-start' }]}>
+            {toggling ? (
+              <ActivityIndicator color={online ? colors.onInk : colors.onPrimary} size="small" />
+            ) : (
+              <Power color={online ? colors.onInk : colors.onPrimary} size={20} />
+            )}
           </View>
-          <AppText variant="bodyStrong" tone={online ? 'onPrimary' : 'default'} style={[StyleSheet.absoluteFill, styles.switchText]}>
+          <AppText variant="bodyStrong" style={[StyleSheet.absoluteFill, styles.switchText, { color: online ? colors.night : colors.text }]}>
             {online ? t('pro.online') : t('pro.goOnline')}
           </AppText>
         </Pressable>
         {toggleError ? (
-          <AppText variant="caption" tone={online ? 'onPrimary' : 'danger'} align="center" accessibilityLiveRegion="polite">
+          <AppText variant="caption" style={{ color: online ? colors.onInk : colors.danger }} align="center" accessibilityLiveRegion="polite">
             {toggleError}
           </AppText>
         ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing['3xl'] }}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: 0, gap: spacing.lg, paddingBottom: spacing['3xl'] }}>
         {current ? (
-          <CurrentJob job={current} onChanged={refreshJobs} />
+          <CurrentJob job={current} onChanged={refreshJobs} onDark={online} />
         ) : online && offers.length ? (
           offers.map((o) => (
             <OfferCard
@@ -268,18 +297,51 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
             />
           ))
         ) : (
-          <View style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing['2xl'], opacity: online ? 1 : 0.6 }}>
+          <View style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing.xl }}>
             <ProWaitingArt width={200} />
-            <AppText variant="heading" align="center">
+            <AppText variant="title" align="center" style={{ color: fg }}>
               {online ? t('pro.online') : t('pro.offline')}
             </AppText>
-            <AppText tone="muted" align="center">
+            <AppText align="center" style={{ color: fgMuted }}>
               {online ? t('pro.onlineBody') : t('pro.offlineBody')}
             </AppText>
-            {online ? <ActivityIndicator color={colors.primary} /> : null}
+            {online ? <ActivityIndicator color={colors.accent} /> : null}
           </View>
         )}
       </ScrollView>
+    </View>
+  );
+}
+
+/** Round countdown: the ring empties as the accept window runs out. */
+function CountdownRing({ seconds, fraction }: { seconds: number; fraction: number }) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const size = 56;
+  const stroke = 5;
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const urgent = seconds <= 10;
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={t('pro.secondsLeft', { seconds })} accessibilityLiveRegion="polite">
+      <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={colors.primarySoft} strokeWidth={stroke} fill="none" />
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          stroke={urgent ? colors.danger : colors.primary}
+          strokeWidth={stroke}
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={`${c} ${c}`}
+          strokeDashoffset={c * (1 - fraction)}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </Svg>
+      <AppText variant="number" style={{ color: urgent ? colors.danger : colors.text }}>
+        {seconds}
+      </AppText>
     </View>
   );
 }
@@ -326,82 +388,62 @@ function OfferCard({ offer, onGone, onAccepted }: { offer: JobOffer; onGone: () 
     }
   }
 
-  const pct = Math.min(1, seconds / MATCHING.acceptWindowSeconds);
-
   return (
     <Animated.View
       entering={FadeInUp.springify()}
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.primary, borderRadius: radius.lg, overflow: 'hidden' }]}
+      style={{ backgroundColor: colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md }}
     >
-      <View style={{ height: 6, backgroundColor: colors.primarySoft }}>
-        <View style={{ height: 6, width: `${pct * 100}%`, backgroundColor: seconds <= 10 ? colors.danger : colors.accent }} />
+      <View style={styles.rowBetween}>
+        <TicketStatus onLight>{t('pro.newJob')}</TicketStatus>
+        <CountdownRing seconds={seconds} fraction={Math.min(1, seconds / MATCHING.acceptWindowSeconds)} />
       </View>
-      <View style={{ padding: spacing.lg, gap: spacing.md }}>
-        <View style={styles.rowBetween}>
-          <View style={[styles.row, { gap: spacing.sm }]}>
-            <Zap color={colors.accent} size={18} fill={colors.accent} />
-            <AppText variant="bodyStrong">{t('pro.newJob')}</AppText>
-          </View>
-          <View style={[styles.row, { gap: 4, backgroundColor: seconds <= 10 ? colors.dangerSoft : colors.accentSoft, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 }]}>
-            <Clock color={seconds <= 10 ? colors.danger : colors.text} size={14} />
-            <AppText variant="caption" style={{ fontWeight: '700' }} accessibilityLiveRegion="polite">
-              {t('pro.secondsLeft', { seconds })}
-            </AppText>
-          </View>
-        </View>
 
-        <View style={[styles.row, { gap: spacing.md }]}>
-          <TradeIcon trade={offer.trade} size={48} filled />
-          <View style={{ flex: 1, gap: 2 }}>
-            <AppText variant="heading">{t(`trades.${offer.trade}`)}</AppText>
-            {offer.items.map((i, k) => (
-              <AppText key={k} tone="muted">
-                {getLocalizedText(i.name, language)}
-                {i.quantity > 1 ? ` × ${i.quantity}` : ''}
-              </AppText>
-            ))}
-          </View>
-        </View>
-
-        <View style={{ gap: spacing.xs }}>
-          <View style={[styles.row, { gap: spacing.sm }]}>
-            <MapPin color={colors.primary} size={16} />
-            <AppText style={{ flex: 1 }}>{offer.area}</AppText>
-          </View>
-          <View style={[styles.row, { gap: spacing.sm }]}>
-            <Clock color={colors.primary} size={16} />
-            <AppText>{offer.requestedNow || !offer.slotStart ? t('pro.whenNow') : formatSlotTime(offer.slotStart, t)}</AppText>
-          </View>
-        </View>
-
-        {earning != null ? (
-          <View style={{ backgroundColor: colors.successSoft, borderRadius: radius.md, padding: spacing.md }}>
-            <AppText variant="heading" style={{ color: colors.success }}>
-              {t('pro.earning', { amount: formatRupees(earning) })}
-            </AppText>
-          </View>
-        ) : null}
-
-        {error ? (
-          <AppText variant="caption" tone="danger" align="center">
-            {error}
+      <View style={{ gap: 2 }}>
+        <AppText variant="title">{t(`trades.${offer.trade}`)}</AppText>
+        {offer.items.map((i, k) => (
+          <AppText key={k} tone="muted">
+            {getLocalizedText(i.name, language)}
+            {i.quantity > 1 ? ` × ${i.quantity}` : ''}
           </AppText>
-        ) : null}
-        <View style={[styles.row, { gap: spacing.md }]}>
-          <View style={{ flex: 1 }}>
-            <Button variant="secondary" label={t('pro.decline')} loading={busy === 'decline'} disabled={!!busy} onPress={() => act('decline')} />
-          </View>
-          <View style={{ flex: 2 }}>
-            <Button label={t('pro.accept')} loading={busy === 'accept'} disabled={!!busy} onPress={() => act('accept')} />
-          </View>
+        ))}
+      </View>
+
+      <View style={[styles.row, styles.wrap, { gap: spacing.lg }]}>
+        <View style={[styles.row, { gap: spacing.xs }]}>
+          <MapPin color={colors.primary} size={16} />
+          <AppText variant="bodyStrong">{offer.area}</AppText>
+        </View>
+        <View style={[styles.row, { gap: spacing.xs }]}>
+          <Clock color={colors.primary} size={16} />
+          <AppText variant="bodyStrong">{offer.requestedNow || !offer.slotStart ? t('pro.whenNow') : formatSlotTime(offer.slotStart, t)}</AppText>
+        </View>
+      </View>
+
+      {earning != null ? (
+        <AppText variant="display" style={{ color: colors.primary, fontVariant: ['tabular-nums'] }}>
+          {t('pro.earning', { amount: formatRupees(earning) })}
+        </AppText>
+      ) : null}
+
+      {error ? (
+        <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
+          {error}
+        </AppText>
+      ) : null}
+      <View style={[styles.row, { gap: spacing.md }]}>
+        <View style={{ flex: 1 }}>
+          <Button variant="secondary" label={t('pro.decline')} loading={busy === 'decline'} disabled={!!busy} onPress={() => act('decline')} />
+        </View>
+        <View style={{ flex: 2 }}>
+          <Button label={t('pro.accept')} loading={busy === 'accept'} disabled={!!busy} onPress={() => act('accept')} />
         </View>
       </View>
     </Animated.View>
   );
 }
 
-/** The accepted job: address, then on the way → arrived → start (code) → done. */
-function CurrentJob({ job, onChanged }: { job: ProJob; onChanged: () => Promise<void> }) {
+/** The accepted job: address, then on the way, arrived, start (with the code), done. */
+function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => Promise<void>; onDark: boolean }) {
   const pro = useProClient();
   const { t } = useTranslation();
   const { language } = useLanguage();
@@ -427,24 +469,26 @@ function CurrentJob({ job, onChanged }: { job: ProJob; onChanged: () => Promise<
   const earning = job.estimatePaise != null ? splitLabour(job.estimatePaise).pro : null;
 
   return (
-    <Animated.View entering={FadeInDown} style={{ gap: spacing.lg }}>
-      <AppText variant="label" tone="muted" style={{ textTransform: 'uppercase' }}>
-        {t('pro.currentJob')} · {t(`live.steps.${job.status as ActiveJobStatus}`)}
+    <Animated.View entering={FadeInDown} style={{ gap: spacing.md }}>
+      <AppText variant="heading" accessibilityRole="header" style={{ color: onDark ? colors.onInk : colors.text }}>
+        {t('pro.currentJob')}
       </AppText>
-      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md }]}>
-        <View style={[styles.row, { gap: spacing.md }]}>
-          <TradeIcon trade={job.trade} size={48} filled />
-          <View style={{ flex: 1 }}>
-            <AppText variant="heading">{t(`trades.${job.trade}`)}</AppText>
-            <AppText tone="muted">{t('pro.customer', { name: job.customerName })}</AppText>
-          </View>
+      <View style={{ backgroundColor: onDark ? colors.background : colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md }}>
+        <TicketStatus onLight>{t(`live.steps.${job.status as ActiveJobStatus}`)}</TicketStatus>
+        <View style={{ gap: 2 }}>
+          <AppText variant="title">{t(`trades.${job.trade}`)}</AppText>
+          <AppText tone="muted">{t('pro.customer', { name: job.customerName })}</AppText>
         </View>
-        {job.items.map((i, k) => (
-          <AppText key={k}>
-            • {getLocalizedText(i.name, language)}
-            {i.quantity > 1 ? ` × ${i.quantity}` : ''}
-          </AppText>
-        ))}
+        {job.items.length ? (
+          <View style={{ gap: 2 }}>
+            {job.items.map((i, k) => (
+              <AppText key={k}>
+                {getLocalizedText(i.name, language)}
+                {i.quantity > 1 ? ` × ${i.quantity}` : ''}
+              </AppText>
+            ))}
+          </View>
+        ) : null}
         {job.description ? <AppText tone="muted">“{job.description}”</AppText> : null}
         <View style={[styles.row, { gap: spacing.sm, alignItems: 'flex-start' }]}>
           <MapPin color={colors.primary} size={18} />
@@ -455,39 +499,39 @@ function CurrentJob({ job, onChanged }: { job: ProJob; onChanged: () => Promise<
           <AppText>{job.requestedNow || !job.slotStart ? t('pro.whenNow') : formatSlotTime(job.slotStart, t)}</AppText>
         </View>
         {earning != null ? (
-          <AppText variant="bodyStrong" style={{ color: colors.success }}>
+          <AppText variant="heading" tone="primary" style={{ fontVariant: ['tabular-nums'] }}>
             {t('pro.earning', { amount: formatRupees(earning) })}
           </AppText>
         ) : null}
+
+        {error ? (
+          <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
+            {error}
+          </AppText>
+        ) : null}
+
+        {job.status === 'accepted' ? (
+          <Button size="large" label={t('pro.startOnWay')} icon={<Navigation color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('en_route')} />
+        ) : null}
+        {job.status === 'en_route' ? (
+          <Button size="large" label={t('pro.arrived')} icon={<MapPin color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('arrived')} />
+        ) : null}
+        {job.status === 'arrived' ? (
+          <View style={{ gap: spacing.md }}>
+            <TextField
+              label={t('pro.enterCode')}
+              value={code}
+              onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 4))}
+              keyboardType="number-pad"
+              maxLength={4}
+            />
+            <Button size="large" label={t('pro.startWork')} disabled={code.length !== 4} loading={busy} onPress={() => advance('started')} />
+          </View>
+        ) : null}
+        {job.status === 'started' ? (
+          <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('work_done')} />
+        ) : null}
       </View>
-
-      {error ? (
-        <AppText variant="caption" tone="danger" align="center">
-          {error}
-        </AppText>
-      ) : null}
-
-      {job.status === 'accepted' ? (
-        <Button size="large" label={t('pro.startOnWay')} icon={<Navigation color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('en_route')} />
-      ) : null}
-      {job.status === 'en_route' ? (
-        <Button size="large" label={t('pro.arrived')} icon={<MapPin color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('arrived')} />
-      ) : null}
-      {job.status === 'arrived' ? (
-        <View style={{ gap: spacing.md }}>
-          <TextField
-            label={t('pro.enterCode')}
-            value={code}
-            onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 4))}
-            keyboardType="number-pad"
-            maxLength={4}
-          />
-          <Button size="large" label={t('pro.startWork')} disabled={code.length !== 4} loading={busy} onPress={() => advance('started')} />
-        </View>
-      ) : null}
-      {job.status === 'started' ? (
-        <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('work_done')} />
-      ) : null}
     </Animated.View>
   );
 }
@@ -501,11 +545,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap' },
-  tradeTile: { flexBasis: '46%', flexGrow: 1, alignItems: 'center', borderWidth: 1.5 },
+  tradeTile: { flexBasis: '46%', flexGrow: 1, alignItems: 'center', minHeight: 128, justifyContent: 'center' },
   check: { position: 'absolute', top: 10, right: 10, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  header: { borderBottomWidth: 1 },
-  card: { borderWidth: 1.5 },
-  switch: { height: 56, borderWidth: 1.5, padding: 4, justifyContent: 'center' },
-  knob: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
-  switchText: { textAlign: 'center', textAlignVertical: 'center', lineHeight: 56, zIndex: 0 },
+  switch: { height: 60, padding: 5, justifyContent: 'center' },
+  knob: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', zIndex: 1 },
+  switchText: { textAlign: 'center', textAlignVertical: 'center', lineHeight: 60, zIndex: 0 },
 });
