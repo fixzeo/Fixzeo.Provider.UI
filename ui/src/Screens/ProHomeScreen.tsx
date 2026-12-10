@@ -16,6 +16,7 @@ import { TicketStatus } from '../Components/JobTicket';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 import { SosButton } from '../Components/SosButton';
 import { useShareLocation } from '../Location/DeviceLocation';
+import { ProExtensionForm } from './ProExtensionForm';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
 
 const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'started'];
@@ -467,9 +468,11 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const [extending, setExtending] = useState(false);
   const inspection = job.jobType === 'diagnose_and_fix';
-  // The customer sees the expert on a map from accept until arrival, while this screen is open.
-  const sharing = useShareLocation(job.status === 'accepted' || job.status === 'en_route', pro.pingLocation);
+  const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved');
+  // The customer sees the expert on a map while they are on the way, while this screen is open.
+  const sharing = useShareLocation(job.status === 'en_route', pro.pingLocation);
 
   async function advance(to: 'en_route' | 'arrived' | 'started' | 'work_done') {
     setBusy(true);
@@ -486,6 +489,21 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   }
 
   const earning = job.estimatePaise != null ? splitLabour(job.estimatePaise).pro : null;
+
+  if (extending) {
+    return (
+      <Animated.View entering={FadeInDown} style={{ backgroundColor: onDark ? colors.background : colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg }}>
+        <ProExtensionForm
+          job={job}
+          onBack={() => setExtending(false)}
+          onSent={async () => {
+            setExtending(false);
+            await onChanged();
+          }}
+        />
+      </Animated.View>
+    );
+  }
 
   if (quoting) {
     return (
@@ -508,7 +526,14 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
         {t('pro.currentJob')}
       </AppText>
       <View style={{ backgroundColor: onDark ? colors.background : colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md }}>
-        <TicketStatus onLight>{t(`live.steps.${job.status as ActiveJobStatus}`)}</TicketStatus>
+        <View style={[styles.row, { gap: spacing.sm }]}>
+          <TicketStatus onLight>{t(`live.steps.${job.status as ActiveJobStatus}`)}</TicketStatus>
+          {job.visitNo > 1 ? (
+            <AppText variant="label" tone="primary">
+              {t('pro.extend.day', { n: job.visitNo })}
+            </AppText>
+          ) : null}
+        </View>
         <View style={{ gap: 2 }}>
           <AppText variant="title">{t(`trades.${job.trade}`)}</AppText>
           <AppText tone="muted">{t('pro.customer', { name: job.customerName })}</AppText>
@@ -524,6 +549,16 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
           </View>
         ) : null}
         {job.description ? <AppText tone="muted">“{job.description}”</AppText> : null}
+        {job.visitNo > 1 && job.handover ? (
+          <View style={{ gap: 2, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md }}>
+            <AppText variant="label">{t('pro.extend.doneSoFar')}</AppText>
+            <AppText>{job.handover.done}</AppText>
+            <AppText variant="label" style={{ marginTop: spacing.xs }}>
+              {t('pro.extend.leftToDo')}
+            </AppText>
+            <AppText>{job.handover.left}</AppText>
+          </View>
+        ) : null}
         <View style={[styles.row, { gap: spacing.sm, alignItems: 'flex-start' }]}>
           <MapPin color={colors.primary} size={18} />
           <AppText style={{ flex: 1 }}>{job.address}</AppText>
@@ -580,8 +615,24 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
             {t('pro.quote.approved', { total: formatRupees(job.quote.totalPaise) })}
           </AppText>
         ) : null}
-        {job.status === 'started' && (!inspection || job.caseStatus === 'approved') ? (
+        {canFinish ? (
           <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('work_done')} />
+        ) : null}
+        {canFinish && job.extension?.status === 'pending' ? (
+          <View style={{ gap: spacing.xs }}>
+            <AppText variant="bodyStrong" align="center">
+              {t('pro.extend.waiting', { when: formatSlotTime(job.extension.slotStart, t) })}
+            </AppText>
+            <Button variant="ghost" label={t('pro.extend.change')} onPress={() => setExtending(true)} />
+          </View>
+        ) : null}
+        {canFinish && job.extension?.status === 'declined' ? (
+          <AppText variant="caption" tone="danger" align="center">
+            {t('pro.extend.declined')}
+          </AppText>
+        ) : null}
+        {canFinish && job.extension?.status !== 'pending' ? (
+          <Button variant="secondary" label={t('pro.extend.open')} onPress={() => setExtending(true)} />
         ) : null}
         {job.status === 'started' && inspection && job.caseStatus === 'approved' ? (
           <Button variant="ghost" label={t('pro.quote.edit')} onPress={() => setQuoting(true)} />
