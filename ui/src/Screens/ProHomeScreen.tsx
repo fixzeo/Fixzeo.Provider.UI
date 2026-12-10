@@ -14,6 +14,9 @@ import { formatSlotTime, getLocalizedText } from '../Booking/BookingFormatters';
 import { TradeIcon } from '../Booking/BookingComponents';
 import { TicketStatus } from '../Components/JobTicket';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
+import { SosButton } from '../Components/SosButton';
+import { useShareLocation } from '../Location/DeviceLocation';
+import { ProQuoteBuilder } from './ProQuoteBuilder';
 
 const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'started'];
 type ActiveJobStatus = 'accepted' | 'en_route' | 'arrived' | 'started';
@@ -442,7 +445,11 @@ function OfferCard({ offer, onGone, onAccepted }: { offer: JobOffer; onGone: () 
   );
 }
 
-/** The accepted job: address, then on the way, arrived, start (with the code), done. */
+/**
+ * The accepted job: address, then on the way, arrived, start (with the code), done.
+ * An inspection visit adds a step after starting: send a quote, wait for the customer's approval,
+ * then do the work and mark it done.
+ */
 function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => Promise<void>; onDark: boolean }) {
   const pro = useProClient();
   const { t } = useTranslation();
@@ -451,6 +458,10 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const inspection = job.jobType === 'diagnose_and_fix';
+  // The customer sees the expert on a map from accept until arrival, while this screen is open.
+  const sharing = useShareLocation(job.status === 'accepted' || job.status === 'en_route', pro.pingLocation);
 
   async function advance(to: 'en_route' | 'arrived' | 'started' | 'work_done') {
     setBusy(true);
@@ -467,6 +478,21 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   }
 
   const earning = job.estimatePaise != null ? splitLabour(job.estimatePaise).pro : null;
+
+  if (quoting) {
+    return (
+      <Animated.View entering={FadeInDown} style={{ backgroundColor: onDark ? colors.background : colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg }}>
+        <ProQuoteBuilder
+          job={job}
+          onBack={() => setQuoting(false)}
+          onSent={async () => {
+            setQuoting(false);
+            await onChanged();
+          }}
+        />
+      </Animated.View>
+    );
+  }
 
   return (
     <Animated.View entering={FadeInDown} style={{ gap: spacing.md }}>
@@ -528,8 +554,47 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
             <Button size="large" label={t('pro.startWork')} disabled={code.length !== 4} loading={busy} onPress={() => advance('started')} />
           </View>
         ) : null}
-        {job.status === 'started' ? (
+        {job.status === 'started' && inspection && job.caseStatus === 'inspected' ? (
+          <View style={{ gap: spacing.md }}>
+            <AppText tone="muted">{t('pro.quote.inspectHint')}</AppText>
+            <Button size="large" label={t('pro.quote.make')} onPress={() => setQuoting(true)} />
+          </View>
+        ) : null}
+        {job.status === 'started' && inspection && job.caseStatus === 'quoted' && job.quote ? (
+          <View style={{ gap: spacing.md }}>
+            <AppText variant="bodyStrong">{t('pro.quote.waiting', { total: formatRupees(job.quote.totalPaise) })}</AppText>
+            <ActivityIndicator color={colors.primary} />
+            <Button variant="secondary" label={t('pro.quote.edit')} onPress={() => setQuoting(true)} />
+          </View>
+        ) : null}
+        {job.status === 'started' && inspection && job.caseStatus === 'approved' && job.quote ? (
+          <AppText variant="bodyStrong" style={{ color: colors.success }}>
+            {t('pro.quote.approved', { total: formatRupees(job.quote.totalPaise) })}
+          </AppText>
+        ) : null}
+        {job.status === 'started' && (!inspection || job.caseStatus === 'approved') ? (
           <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('work_done')} />
+        ) : null}
+        {job.status === 'started' && inspection && job.caseStatus === 'approved' ? (
+          <Button variant="ghost" label={t('pro.quote.edit')} onPress={() => setQuoting(true)} />
+        ) : null}
+        {sharing === 'sharing' ? (
+          <AppText variant="caption" tone="muted" align="center">
+            {t('pro.sharingLocation')}
+          </AppText>
+        ) : null}
+        {sharing === 'failing' ? (
+          <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
+            {t('pro.locationNotSent')}
+          </AppText>
+        ) : null}
+        {sharing === 'denied' ? (
+          <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
+            {t('pro.locationOff')}
+          </AppText>
+        ) : null}
+        {job.status === 'en_route' || job.status === 'arrived' || job.status === 'started' ? (
+          <SosButton onRaise={(where) => pro.raiseSos(job.jobId, where)} />
         ) : null}
       </View>
     </Animated.View>

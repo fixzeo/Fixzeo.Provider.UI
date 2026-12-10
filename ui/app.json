@@ -13,7 +13,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#D96868",
+        "backgroundColor": "#1D3B6F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -30,17 +30,29 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F1F1F1",
+          "backgroundColor": "#F5F7FB",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 104
         }
       ],
       "expo-secure-store",
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Fixzeo shares your location with the customer while you are on the way to a job."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "44b57e57-8ca3-4ebc-bb19-cb9fe598e468"
+      }
+    },
+    "owner": "harsh-fixzo"
   }
 }
