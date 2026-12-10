@@ -13,6 +13,7 @@ import { BOOKABLE_TRADES } from '../Booking/BookingDraft';
 import { formatSlotTime, getLocalizedText } from '../Booking/BookingFormatters';
 import { TradeIcon } from '../Booking/BookingComponents';
 import { TicketStatus } from '../Components/JobTicket';
+import { LanguageButton } from '../Components/LanguageButton';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 import { SosButton } from '../Components/SosButton';
 import { useShareLocation } from '../Location/DeviceLocation';
@@ -65,14 +66,18 @@ function ErrorBlock({ error, onRetry }: { error: unknown; onRetry: () => void })
   );
 }
 
-function SignOutButton({ onDark = false }: { onDark?: boolean }) {
+/** Language (the pro app has no Account tab) and sign out. */
+function HeaderActions({ onDark = false }: { onDark?: boolean }) {
   const { signOut } = useAuth();
   const { t } = useTranslation();
-  const { colors } = useTheme();
+  const { colors, spacing } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t('home.signOut')} onPress={() => void signOut()} hitSlop={10} style={{ padding: 6 }}>
-      <LogOut color={onDark ? colors.onPrimary : colors.textMuted} size={22} />
-    </Pressable>
+    <View style={[styles.row, { gap: spacing.sm }]}>
+      <LanguageButton onDark={onDark} />
+      <Pressable accessibilityRole="button" accessibilityLabel={t('home.signOut')} onPress={() => void signOut()} hitSlop={10} style={{ padding: 6 }}>
+        <LogOut color={onDark ? colors.onPrimary : colors.textMuted} size={22} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -108,7 +113,7 @@ function ApplyView({ onDone }: { onDone: () => void }) {
       <ScrollView contentContainerStyle={{ padding: spacing.xl, gap: spacing.xl }}>
         <View style={[styles.rowBetween]}>
           <View />
-          <SignOutButton />
+          <HeaderActions />
         </View>
         <Animated.View
           entering={FadeInDown.duration(400)}
@@ -186,7 +191,7 @@ function ReviewView({ status }: { status: ProStatus }) {
     <View style={{ padding: spacing.xl, gap: spacing.lg }}>
       <View style={styles.rowBetween}>
         <View />
-        <SignOutButton />
+        <HeaderActions />
       </View>
       <Animated.View
         entering={FadeInDown.duration(400)}
@@ -274,7 +279,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
               {t('pro.levelBadge', { level: profile.level })}, {profile.trades.map((tr) => t(`trades.${tr}`)).join(', ')}
             </AppText>
           </View>
-          <SignOutButton onDark={online} />
+          <HeaderActions onDark={online} />
         </View>
         <Pressable
           accessibilityRole="switch"
