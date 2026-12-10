@@ -1,4 +1,4 @@
-import { useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type ProJob, type ProProfile } from '@fixzeo/api-client';
+import { useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type ProJob, type ProProfile, type ProStatus } from '@fixzeo/api-client';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, ProWaitingArt, TextField, useTheme } from '@fixzeo/ui';
@@ -44,7 +44,7 @@ export function ProHomeScreen() {
   if (profile === undefined && !error) body = <ActivityIndicator color={colors.primary} style={{ marginTop: 80 }} />;
   else if (error) body = <ErrorBlock error={error} onRetry={load} />;
   else if (!profile) body = <ApplyView onDone={load} />;
-  else if (profile.status !== 'active') body = <ReviewView />;
+  else if (profile.status !== 'active') body = <ReviewView status={profile.status} />;
   else body = <ActiveView profile={profile} onChange={setProfile} />;
 
   const dark = !!profile && profile.status === 'active' && profile.isOnline;
@@ -170,8 +170,16 @@ function ApplyView({ onDone }: { onDone: () => void }) {
   );
 }
 
-function ReviewView() {
+/** Copy for each non-active status; applied, verifying and training all read as "under review". */
+const STATUS_COPY = {
+  paused: ['pro.pausedTitle', 'pro.pausedBody'],
+  suspended: ['pro.suspendedTitle', 'pro.suspendedBody'],
+  rejected: ['pro.rejectedTitle', 'pro.rejectedBody'],
+} as const;
+
+function ReviewView({ status }: { status: ProStatus }) {
   const { t } = useTranslation();
+  const [titleKey, bodyKey] = status === 'paused' || status === 'suspended' || status === 'rejected' ? STATUS_COPY[status] : (['pro.reviewTitle', 'pro.reviewBody'] as const);
   const { colors, spacing, radius, shadows } = useTheme();
   return (
     <View style={{ padding: spacing.xl, gap: spacing.lg }}>
@@ -199,11 +207,11 @@ function ReviewView() {
         <View style={[styles.row, { gap: spacing.sm }]}>
           <Clock color={colors.primary} size={22} />
           <AppText variant="title" align="center" accessibilityRole="header" style={{ flexShrink: 1 }}>
-            {t('pro.reviewTitle')}
+            {t(titleKey)}
           </AppText>
         </View>
         <AppText tone="muted" align="center">
-          {t('pro.reviewBody')}
+          {t(bodyKey)}
         </AppText>
       </Animated.View>
     </View>
