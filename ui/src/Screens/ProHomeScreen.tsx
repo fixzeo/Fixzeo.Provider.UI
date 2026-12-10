@@ -234,8 +234,14 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
 
   const refreshJobs = useCallback(async () => setJobs(await pro.jobs()), [pro]);
   usePolling(refreshJobs, 5000, true);
-  const current = jobs?.find((j) => ACTIVE_JOB_STATUSES.includes(j.status)) ?? null;
-  usePolling(async () => setOffers(await pro.offers()), 3000, profile.isOnline && !current);
+  // A job on the move comes first; booked jobs waiting for their time (a later day of a multi-day
+  // job, or a slot tomorrow) follow, and new offers can still come in until the pro sets off.
+  const open = (jobs ?? []).filter((j) => ACTIVE_JOB_STATUSES.includes(j.status));
+  const live = open.find((j) => j.status !== 'accepted') ?? null;
+  const waiting = open.filter((j) => j !== live);
+  usePolling(async () => setOffers(await pro.offers()), 3000, profile.isOnline && !live);
+  // While online and free, share position (about once a minute) so nearby jobs reach this pro.
+  useShareLocation(profile.isOnline && !live, pro.pingLocation, 60_000, 100);
 
   async function toggleOnline() {
     setToggling(true);
@@ -297,9 +303,11 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
       </View>
 
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: 0, gap: spacing.lg, paddingBottom: spacing['3xl'] }}>
-        {current ? (
-          <CurrentJob job={current} onChanged={refreshJobs} onDark={online} />
-        ) : online && offers.length ? (
+        {live ? <CurrentJob job={live} onChanged={refreshJobs} onDark={online} /> : null}
+        {waiting.map((j) => (
+          <CurrentJob key={j.jobId} job={j} onChanged={refreshJobs} onDark={online} />
+        ))}
+        {live ? null : online && offers.length ? (
           offers.map((o) => (
             <OfferCard
               key={o.jobId}
@@ -308,7 +316,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
               onAccepted={refreshJobs}
             />
           ))
-        ) : (
+        ) : waiting.length ? null : (
           <View style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing.xl }}>
             <ProWaitingArt width={200} />
             <AppText variant="title" align="center" style={{ color: fg }}>
@@ -523,7 +531,7 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   return (
     <Animated.View entering={FadeInDown} style={{ gap: spacing.md }}>
       <AppText variant="heading" accessibilityRole="header" style={{ color: onDark ? colors.onInk : colors.text }}>
-        {t('pro.currentJob')}
+        {job.status === 'accepted' ? t('pro.bookedJob') : t('pro.currentJob')}
       </AppText>
       <View style={{ backgroundColor: onDark ? colors.background : colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md }}>
         <View style={[styles.row, { gap: spacing.sm }]}>

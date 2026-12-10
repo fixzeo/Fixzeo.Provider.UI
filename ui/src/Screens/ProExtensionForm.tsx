@@ -3,39 +3,15 @@ import { useTranslation } from '@fixzeo/i18n';
 import { formatSlotHours, getBookableSlotDays } from '@fixzeo/shared';
 import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { formatRelativeDay } from '../Booking/BookingFormatters';
+import { ChoiceChip as Chip } from '../Components/ChoiceChip';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 /** The next visit can be booked up to this many calendar days ahead (same rule as the server). */
 const DAYS_AHEAD = 7;
 const NOTE_MIN = 3;
-
-function Chip({ label, selected, onPress, disabled }: { label: string; selected: boolean; onPress: () => void; disabled?: boolean }) {
-  const { colors, spacing, radius } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        borderRadius: radius.pill,
-        borderWidth: 1,
-        borderColor: selected ? colors.primary : colors.border,
-        backgroundColor: selected ? colors.primarySoft : colors.surface,
-        opacity: disabled ? 0.4 : 1,
-      }}
-    >
-      <AppText variant="label" style={{ color: selected ? colors.primaryText : colors.text }}>
-        {label}
-      </AppText>
-    </Pressable>
-  );
-}
 
 /**
  * "Needs another day": the pro says why, what is done and what is left, and picks a slot for the
