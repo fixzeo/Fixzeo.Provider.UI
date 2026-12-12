@@ -1,8 +1,8 @@
-import { useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type ProJob, type ProProfile, type ProStatus } from '@fixzeo/api-client';
+import { useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type MyCrew, type ProJob, type ProProfile, type ProStatus } from '@fixzeo/api-client';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, ProWaitingArt, TextField, useTheme } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, Power } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, Power, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -17,6 +17,7 @@ import { LanguageButton } from '../Components/LanguageButton';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 import { SosButton } from '../Components/SosButton';
 import { useShareLocation } from '../Location/DeviceLocation';
+import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
 import { ProExtensionForm } from './ProExtensionForm';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
 import { ProVerification } from './ProVerification';
@@ -239,9 +240,15 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
   const [toggleError, setToggleError] = useState<string | null>(null);
   const [offers, setOffers] = useState<JobOffer[]>([]);
   const [jobs, setJobs] = useState<ProJob[] | null>(null);
+  const [showCrew, setShowCrew] = useState(false);
+  const [crew, setCrew] = useState<MyCrew | null>(null);
 
   const refreshJobs = useCallback(async () => setJobs(await pro.jobs()), [pro]);
-  usePolling(refreshJobs, 5000, true);
+  usePolling(refreshJobs, 5000, !showCrew);
+  // Team invites, and requests from a team leader to come along or take a job.
+  const refreshCrew = useCallback(async () => setCrew(await pro.myCrew()), [pro]);
+  usePolling(refreshCrew, 10_000, !showCrew);
+  const teamInvite = crew?.invitesForMe[0]?.crewName ?? null;
   // A job on the move comes first; booked jobs waiting for their time (a later day of a multi-day
   // job, or a slot tomorrow) follow, and new offers can still come in until the pro sets off.
   const open = (jobs ?? []).filter((j) => ACTIVE_JOB_STATUSES.includes(j.status));
@@ -269,6 +276,20 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
   const name = account?.fullName?.split(' ')[0] ?? '';
   const fg = online ? colors.onInk : colors.text;
   const fgMuted = online ? colors.onInkMuted : colors.textMuted;
+  const showJob = (j: ProJob) =>
+    j.role === 'partner' ? (
+      <PartnerJob key={j.jobId} job={j} onChanged={refreshJobs} onDark={online} />
+    ) : (
+      <CurrentJob key={j.jobId} job={j} onChanged={refreshJobs} onDark={online} />
+    );
+
+  if (showCrew) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <ProCrewScreen onBack={() => setShowCrew(false)} />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: online ? colors.night : colors.background }]}>
@@ -284,6 +305,17 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
           </View>
           <HeaderActions onDark={online} />
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={teamInvite ? t('pro.crew.inviteBanner', { crew: teamInvite }) : t('pro.crew.open')}
+          onPress={() => setShowCrew(true)}
+          style={[styles.row, { gap: spacing.sm, alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: online ? 'rgba(255,255,255,0.12)' : colors.primarySoft }]}
+        >
+          <Users color={online ? colors.onInk : colors.primary} size={18} />
+          <AppText variant="label" style={{ color: online ? colors.onInk : colors.primaryText }}>
+            {teamInvite ? t('pro.crew.inviteBanner', { crew: teamInvite }) : t('pro.crew.open')}
+          </AppText>
+        </Pressable>
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: online }}
@@ -311,10 +343,16 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
       </View>
 
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: 0, gap: spacing.lg, paddingBottom: spacing['3xl'] }}>
-        {live ? <CurrentJob job={live} onChanged={refreshJobs} onDark={online} /> : null}
-        {waiting.map((j) => (
-          <CurrentJob key={j.jobId} job={j} onChanged={refreshJobs} onDark={online} />
-        ))}
+        {crew?.requestsForMe.length ? (
+          <RequestsForMe
+            requests={crew.requestsForMe}
+            onChanged={async () => {
+              await Promise.all([refreshCrew(), refreshJobs()]);
+            }}
+          />
+        ) : null}
+        {live ? showJob(live) : null}
+        {waiting.map(showJob)}
         {live ? null : online && offers.length ? (
           offers.map((o) => (
             <OfferCard
@@ -489,6 +527,21 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved');
   // The customer sees the expert on a map while they are on the way, while this screen is open.
   const sharing = useShareLocation(job.status === 'en_route', pro.pingLocation);
+  const [returning, setReturning] = useState(false);
+
+  /** A member who was given this job by the leader can't go: it goes back to the leader. */
+  async function handBack() {
+    setReturning(true);
+    setError(null);
+    try {
+      await pro.returnJob(job.jobId);
+      await onChanged();
+    } catch (e) {
+      setError(t(getBookingErrorMessageKey(e)));
+    } finally {
+      setReturning(false);
+    }
+  }
 
   async function advance(to: 'en_route' | 'arrived' | 'started' | 'work_done') {
     setBusy(true);
@@ -594,6 +647,16 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
             {error}
           </AppText>
         ) : null}
+
+        {job.sentBy ? (
+          <View style={{ gap: spacing.sm, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md }}>
+            <AppText variant="bodyStrong">{t('pro.crew.job.sentBy', { leader: job.sentBy.leaderName, crew: job.sentBy.crewName })}</AppText>
+            {job.status === 'accepted' ? (
+              <Button variant="secondary" label={t('pro.crew.job.cantGo')} loading={returning} onPress={() => void handBack()} />
+            ) : null}
+          </View>
+        ) : null}
+        {job.canAsk ? <TeamOnJob job={job} onChanged={onChanged} /> : null}
 
         {job.status === 'accepted' ? (
           <Button size="large" label={t('pro.startOnWay')} icon={<Navigation color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('en_route')} />
