@@ -42,6 +42,13 @@
         {
           "locationWhenInUsePermission": "Fixzeo shares your location with the customer while you are on the way to a job."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Fixzeo uses the camera for your verification selfie. Customers see this photo before you arrive.",
+          "photosPermission": false
+        }
       ]
     ],
     "experiments": {

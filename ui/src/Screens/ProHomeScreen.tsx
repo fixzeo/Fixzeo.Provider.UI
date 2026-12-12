@@ -19,6 +19,7 @@ import { SosButton } from '../Components/SosButton';
 import { useShareLocation } from '../Location/DeviceLocation';
 import { ProExtensionForm } from './ProExtensionForm';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
+import { ProVerification } from './ProVerification';
 
 const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'started'];
 type ActiveJobStatus = 'accepted' | 'en_route' | 'arrived' | 'started';
@@ -46,6 +47,8 @@ export function ProHomeScreen() {
   if (profile === undefined && !error) body = <ActivityIndicator color={colors.primary} style={{ marginTop: 80 }} />;
   else if (error) body = <ErrorBlock error={error} onRetry={load} />;
   else if (!profile) body = <ApplyView onDone={load} />;
+  else if (profile.status === 'applied' || profile.status === 'verifying' || profile.status === 'training')
+    body = <ProVerification header={<HeaderActions />} />;
   else if (profile.status !== 'active') body = <ReviewView status={profile.status} />;
   else body = <ActiveView profile={profile} onChange={setProfile} />;
 
