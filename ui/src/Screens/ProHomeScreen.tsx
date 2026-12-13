@@ -650,7 +650,7 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
 
         {job.sentBy ? (
           <View style={{ gap: spacing.sm, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md }}>
-            <AppText variant="bodyStrong">{t('pro.crew.job.sentBy', { leader: job.sentBy.leaderName, crew: job.sentBy.crewName })}</AppText>
+            <AppText variant="bodyStrong">{t('pro.crew.job.sentBy', { leader: job.sentBy.giverName, crew: job.sentBy.crewName })}</AppText>
             {job.status === 'accepted' ? (
               <Button variant="secondary" label={t('pro.crew.job.cantGo')} loading={returning} onPress={() => void handBack()} />
             ) : null}

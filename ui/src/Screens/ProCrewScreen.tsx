@@ -1,4 +1,4 @@
-import { useAuth, useProClient, type CrewMember, type CrewRequestForMe, type CrewRequestKind, type MyCrew, type ProJob } from '@fixzeo/api-client';
+import { useAuth, useProClient, type CrewRequestForMe, type CrewRequestKind, type MyCrew, type ProJob, type TeamMate } from '@fixzeo/api-client';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, splitLabour } from '@fixzeo/shared';
 import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
@@ -111,6 +111,19 @@ export function ProCrewScreen({ onBack }: { onBack: () => void }) {
                 </AppText>
               </View>
               <AppText tone="muted">{t('pro.crew.memberOfBody', { leader: crew.memberOf.leaderName })}</AppText>
+              <AppText variant="label">{t('pro.crew.mates')}</AppText>
+              {crew.mates.map((m) => (
+                <View key={m.proId} style={[styles.row, { gap: spacing.md }]}>
+                  <Face uri={m.photoUrl} name={m.name} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <AppText variant="bodyStrong">{m.name}</AppText>
+                    <StatusPill
+                      label={m.isLeader ? t('pro.crew.leader') : m.busy ? t('pro.crew.busy') : m.verified ? t('pro.crew.verified') : t('pro.crew.notVerified')}
+                      tone={m.isLeader ? 'wait' : m.busy ? 'wait' : m.verified ? 'good' : 'muted'}
+                    />
+                  </View>
+                </View>
+              ))}
               <LeaveButton onLeave={async () => {
                 await pro.leaveCrew();
                 await load();
@@ -119,6 +132,19 @@ export function ProCrewScreen({ onBack }: { onBack: () => void }) {
           ) : (
             <StartCrew onCreated={load} />
           )}
+          {crew.jobsOut.length ? (
+            <Card>
+              <AppText variant="heading">{t('pro.crew.jobsOut')}</AppText>
+              {crew.jobsOut.map((j) => (
+                <View key={j.jobId} style={[styles.row, { gap: spacing.sm }]}>
+                  <AppText style={{ flex: 1 }}>
+                    {t(`trades.${j.trade}`)} · {j.memberName}
+                  </AppText>
+                  <StatusPill label={t(`live.steps.${j.status as 'accepted'}`)} tone="wait" />
+                </View>
+              ))}
+            </Card>
+          ) : null}
         </>
       )}
     </ScrollView>
@@ -328,24 +354,11 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
         />
       </Card>
 
-      {led.jobsOut.length ? (
-        <Card>
-          <AppText variant="heading">{t('pro.crew.jobsOut')}</AppText>
-          {led.jobsOut.map((j) => (
-            <View key={j.jobId} style={[styles.row, { gap: spacing.sm }]}>
-              <AppText style={{ flex: 1 }}>
-                {t(`trades.${j.trade}`)} · {j.memberName}
-              </AppText>
-              <StatusPill label={t(`live.steps.${j.status as 'accepted'}`)} tone="wait" />
-            </View>
-          ))}
-        </Card>
-      ) : null}
     </>
   );
 }
 
-/** Requests from a team leader waiting for this member: come along, or take the job. Area only until he accepts. */
+/** Requests from teammates waiting for this pro: come along, or take the job. Area only until he accepts. */
 export function RequestsForMe({ requests, onChanged }: { requests: CrewRequestForMe[]; onChanged: () => Promise<void> }) {
   const pro = useProClient();
   const { t } = useTranslation();
@@ -364,7 +377,7 @@ export function RequestsForMe({ requests, onChanged }: { requests: CrewRequestFo
       {requests.map((r) => (
         <View key={r.id} style={{ gap: spacing.sm, borderTopWidth: 1, borderColor: colors.border, paddingTop: spacing.md }}>
           <AppText variant="bodyStrong">
-            {r.kind === 'join' ? t('pro.crew.requests.join', { leader: r.leaderName }) : t('pro.crew.requests.transfer', { leader: r.leaderName })}
+            {r.kind === 'join' ? t('pro.crew.requests.join', { leader: r.fromName }) : t('pro.crew.requests.transfer', { leader: r.fromName })}
           </AppText>
           <AppText variant="title">{t(`trades.${r.trade}`)}</AppText>
           {r.items.map((i, k) => (
@@ -387,7 +400,7 @@ export function RequestsForMe({ requests, onChanged }: { requests: CrewRequestFo
             <AppText variant="bodyStrong" tone="primary">
               {r.kind === 'transfer' && r.estimatePaise != null
                 ? t('pro.crew.requests.earn', { amount: formatRupees(splitLabour(r.estimatePaise).pro) })
-                : t('pro.crew.requests.paidByLeader', { leader: r.leaderName })}
+                : t('pro.crew.requests.paidByLeader', { leader: r.fromName })}
             </AppText>
           </View>
           <View style={[styles.row, { gap: spacing.sm }]}>
@@ -423,33 +436,33 @@ export function RequestsForMe({ requests, onChanged }: { requests: CrewRequestFo
 }
 
 /**
- * On the leader's own job: who is coming along, who has been asked, and the two team actions:
- * take a member along (up to 3) or give the job to one member (only before setting off).
- * Every member must say yes in their own app.
+ * On a job this pro holds, for anyone in a team: who is coming along, who has been asked, and the
+ * two team actions: take a teammate along (up to 3) or give the job to one teammate (only before
+ * setting off, and not for a job a teammate gave him). Every teammate must say yes in their own app.
  */
 export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Promise<void> }) {
   const pro = useProClient();
   const { t } = useTranslation();
   const { colors, spacing, radius } = useTheme();
   const [choosing, setChoosing] = useState<CrewRequestKind | null>(null);
-  const [members, setMembers] = useState<CrewMember[] | null>(null);
+  const [members, setMembers] = useState<TeamMate[] | null>(null);
   const { busy, error, run } = useAction();
 
   useEffect(() => {
     if (!choosing) return;
     setMembers(null);
     pro.myCrew().then(
-      (c) => setMembers(c.led?.members ?? []),
+      (c) => setMembers(c.mates),
       () => setMembers([]),
     );
   }, [choosing, pro]);
 
   const pendingJoins = job.requests.filter((r) => r.status === 'pending' && r.kind === 'join').length;
   const canJoin = job.partners.length + pendingJoins < 3;
-  const canTransfer = job.status === 'accepted';
+  const canTransfer = job.status === 'accepted' && job.canGive;
   const box = { gap: spacing.sm, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md };
 
-  async function ask(member: CrewMember, kind: CrewRequestKind) {
+  async function ask(member: TeamMate, kind: CrewRequestKind) {
     const ok = await run(member.proId, async () => {
       await pro.askMember(job.jobId, member.proId, kind);
       await onChanged();
@@ -459,7 +472,7 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
 
   if (choosing) {
     const taken = new Set([...job.partners.map((p) => p.proId), ...job.requests.filter((r) => r.status === 'pending').map((r) => r.proId)]);
-    const usable = (m: CrewMember) => m.verified && !m.busy && !taken.has(m.proId) && m.trades.includes(job.trade);
+    const usable = (m: TeamMate) => m.verified && !m.busy && !taken.has(m.proId) && m.trades.includes(job.trade);
     return (
       <View style={box}>
         <AppText variant="heading">{choosing === 'join' ? t('pro.crew.job.chooseJoin') : t('pro.crew.job.chooseTransfer')}</AppText>
@@ -502,7 +515,7 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
             >
               <Face uri={m.photoUrl} name={m.name} />
               <View style={{ flex: 1 }}>
-                <AppText variant="bodyStrong">{m.name}</AppText>
+                <AppText variant="bodyStrong">{m.isLeader ? `${m.name} · ${t('pro.crew.leader')}` : m.name}</AppText>
                 <AppText variant="caption" tone="muted">
                   {note}
                 </AppText>
