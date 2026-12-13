@@ -57,8 +57,9 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
     const o = byId.get(id);
     return o ? [{ o, line }] : [];
   });
-  const total = chosen.reduce((sum, { o, line }) => sum + (priceOk(o, line) ? priceOf(o, line) * line.quantity : 0), 0);
-  const allValid = chosen.length > 0 && chosen.every(({ o, line }) => priceOk(o, line));
+  const total = chosen.reduce((sum, { o, line }) => sum + priceOf(o, line) * line.quantity, 0);
+  const pricesOk = chosen.every(({ o, line }) => priceOk(o, line));
+  const allValid = chosen.length > 0 && pricesOk;
 
   const q = query.trim().toLowerCase();
   const available = (options ?? []).filter(
@@ -148,20 +149,6 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
         );
       })}
 
-      <TextField label={t('pro.quote.noteLabel')} value={note} onChangeText={setNote} maxLength={500} multiline />
-
-      <View style={[styles.rowBetween, { backgroundColor: colors.surfaceRaised, borderRadius: radius.md, padding: spacing.md }]}>
-        <AppText variant="bodyStrong">{t('pro.quote.total')}</AppText>
-        <AppText variant="number">{formatRupees(total)}</AppText>
-      </View>
-      {error ? (
-        <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
-          {error}
-        </AppText>
-      ) : null}
-      <Button size="large" label={t('pro.quote.send')} disabled={!allValid} loading={busy} onPress={send} />
-      <Button variant="ghost" label={t('pro.quote.back')} onPress={onBack} />
-
       {/* Catalogue to add from */}
       <TextField label={t('pro.quote.search')} value={query} onChangeText={setQuery} prefix={<Search color={colors.textMuted} size={18} />} />
       {groups.map((g) => (
@@ -190,6 +177,27 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
           ))}
         </View>
       ))}
+
+      {/* Note, total and Send come after the list, so the pro adds services first and sends at the end. */}
+      <TextField label={t('pro.quote.noteLabel')} value={note} onChangeText={setNote} maxLength={500} multiline />
+
+      <View style={[styles.rowBetween, { backgroundColor: colors.surfaceRaised, borderRadius: radius.md, padding: spacing.md }]}>
+        <AppText variant="bodyStrong">{t('pro.quote.total')}</AppText>
+        {/* A line with a wrong price has no total yet; showing a smaller sum would look like a mistake. */}
+        <AppText variant="number">{pricesOk ? formatRupees(total) : '–'}</AppText>
+      </View>
+      {!pricesOk ? (
+        <AppText variant="caption" tone="danger" align="center">
+          {t('pro.quote.fixPrice')}
+        </AppText>
+      ) : null}
+      {error ? (
+        <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
+          {error}
+        </AppText>
+      ) : null}
+      <Button size="large" label={t('pro.quote.send')} disabled={!allValid} loading={busy} onPress={send} />
+      <Button variant="ghost" label={t('pro.quote.back')} onPress={onBack} />
     </View>
   );
 }

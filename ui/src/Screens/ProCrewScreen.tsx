@@ -8,6 +8,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } fro
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { formatSlotTime, getLocalizedText } from '../Booking/BookingFormatters';
+import { ConfirmRow } from '../Components/ConfirmRow';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 /** A round face photo, or the first letter of the name when there is no photo. */
@@ -124,7 +125,7 @@ export function ProCrewScreen({ onBack }: { onBack: () => void }) {
                   </View>
                 </View>
               ))}
-              <LeaveButton onLeave={async () => {
+              <LeaveButton crewName={crew.memberOf.name} onLeave={async () => {
                 await pro.leaveCrew();
                 await load();
               }} />
@@ -172,13 +173,24 @@ function ErrorText({ error }: { error: string | null }) {
   );
 }
 
-function LeaveButton({ onLeave }: { onLeave: () => Promise<void> }) {
+function LeaveButton({ crewName, onLeave }: { crewName: string; onLeave: () => Promise<void> }) {
   const { t } = useTranslation();
   const { busy, error, run } = useAction();
+  const [asking, setAsking] = useState(false);
   return (
     <>
       <ErrorText error={error} />
-      <Button variant="secondary" label={t('pro.crew.leave')} loading={busy === 'leave'} onPress={() => void run('leave', onLeave)} />
+      {asking ? (
+        <ConfirmRow
+          text={t('pro.crew.leaveConfirm', { crew: crewName })}
+          yes={t('pro.crew.leaveYes')}
+          busy={busy === 'leave'}
+          onYes={() => void run('leave', onLeave)}
+          onNo={() => setAsking(false)}
+        />
+      ) : (
+        <Button variant="secondary" label={t('pro.crew.leave')} onPress={() => setAsking(true)} />
+      )}
     </>
   );
 }
@@ -283,6 +295,9 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
   const led = crew.led!;
   const [phone, setPhone] = useState('');
   const { busy, error, run } = useAction();
+  // Removing a member can't be undone (they would need a new invite), so it asks first.
+  const [removing, setRemoving] = useState<string | null>(null);
+  const phoneDigits = phone.replace(/\D/g, '').length;
 
   return (
     <>
@@ -291,7 +306,7 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
           {led.name}
         </AppText>
         <AppText style={{ color: colors.onInkMuted }}>
-          {led.members.length} · {t('pro.crew.members')}
+          {t('pro.crew.memberCount', { count: led.members.length })}
         </AppText>
       </View>
       <ErrorText error={error} />
@@ -302,7 +317,23 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
           {t('pro.crew.membersHelp')}
         </AppText>
         {led.members.length === 0 ? <AppText tone="muted">{t('pro.crew.noMembers')}</AppText> : null}
-        {led.members.map((m) => (
+        {led.members.map((m) =>
+          removing === m.proId ? (
+            <ConfirmRow
+              key={m.proId}
+              text={t('pro.crew.removeConfirm', { name: m.name })}
+              yes={t('pro.crew.removeYes')}
+              busy={busy === `rm-${m.proId}`}
+              onYes={() =>
+                void run(`rm-${m.proId}`, async () => {
+                  await pro.removeMember(m.proId);
+                  setRemoving(null);
+                  await onChanged();
+                })
+              }
+              onNo={() => setRemoving(null)}
+            />
+          ) : (
           <View key={m.proId} style={[styles.row, { gap: spacing.md }]}>
             <Face uri={m.photoUrl} name={m.name} />
             <View style={{ flex: 1, gap: 2 }}>
@@ -312,18 +343,10 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
                 tone={m.busy ? 'wait' : m.verified ? 'good' : 'muted'}
               />
             </View>
-            <Button
-              variant="ghost"
-              label={t('pro.crew.remove')}
-              disabled={!!busy}
-              loading={busy === `rm-${m.proId}`}
-              onPress={() => void run(`rm-${m.proId}`, async () => {
-                await pro.removeMember(m.proId);
-                await onChanged();
-              })}
-            />
+            <Button variant="ghost" label={t('pro.crew.remove')} disabled={!!busy} onPress={() => setRemoving(m.proId)} />
           </View>
-        ))}
+          ),
+        )}
         {led.invites.map((i) => (
           <View key={i.id} style={[styles.row, { gap: spacing.md }]}>
             <AppText tone="muted" style={{ flex: 1 }}>
@@ -340,11 +363,13 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
             />
           </View>
         ))}
-        <TextField label={t('pro.crew.invitePhone')} value={phone} onChangeText={(v) => setPhone(v.replace(/[^0-9+ ]/g, '').slice(0, 16))} keyboardType="phone-pad" />
+        <TextField label={t('pro.crew.invitePhone')} value={phone} onChangeText={(v) => setPhone(v.replace(/[^0-9+ ]/g, '').slice(0, 16))} keyboardType="phone-pad"
+          error={phoneDigits > 0 && phoneDigits < 10 ? t('pro.crew.phoneShort') : undefined}
+        />
         <Button
           variant="secondary"
           label={t('pro.crew.invite')}
-          disabled={phone.replace(/\D/g, '').length < 10}
+          disabled={phoneDigits < 10}
           loading={busy === 'invite'}
           onPress={() => void run('invite', async () => {
             await pro.inviteMember(phone);
@@ -481,6 +506,9 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
         </AppText>
         {!members ? <ActivityIndicator color={colors.primary} /> : null}
         {members && !members.some(usable) ? <AppText tone="muted">{t('pro.crew.job.noneFree')}</AppText> : null}
+        {members && !members.some(usable) && choosing === 'transfer' && job.partners.some((p) => members.some((m) => m.proId === p.proId)) ? (
+          <AppText variant="bodyStrong">{t('pro.crew.job.noneFreeTransferHint')}</AppText>
+        ) : null}
         {members?.map((m) => {
           const enabled = usable(m);
           const note = m.busy
@@ -599,6 +627,7 @@ export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged:
   const { language } = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const { busy, error, run } = useAction();
+  const [asking, setAsking] = useState(false);
   return (
     <Animated.View entering={FadeInDown} style={{ gap: spacing.md }}>
       <AppText variant="heading" accessibilityRole="header" style={{ color: onDark ? colors.onInk : colors.text }}>
@@ -636,16 +665,21 @@ export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged:
           {t('pro.crew.job.partnerHelp', { name: job.leadName })}
         </AppText>
         <ErrorText error={error} />
-        {job.status !== 'started' && session ? (
-          <Button
-            variant="secondary"
-            label={t('pro.crew.job.cantGo')}
-            loading={busy === 'off'}
-            onPress={() => void run('off', async () => {
-              await pro.partnerOff(job.jobId, session.userId);
-              await onChanged();
-            })}
+        {job.status !== 'started' && session && asking ? (
+          <ConfirmRow
+            text={t('pro.crew.job.cantGoPartnerConfirm', { name: job.leadName })}
+            yes={t('pro.crew.job.cantGoYes')}
+            busy={busy === 'off'}
+            onYes={() =>
+              void run('off', async () => {
+                await pro.partnerOff(job.jobId, session.userId);
+                await onChanged();
+              })
+            }
+            onNo={() => setAsking(false)}
           />
+        ) : job.status !== 'started' && session ? (
+          <Button variant="secondary" label={t('pro.crew.job.cantGo')} onPress={() => setAsking(true)} />
         ) : null}
       </View>
     </Animated.View>

@@ -1,8 +1,8 @@
-import { useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type MyCrew, type ProJob, type ProProfile, type ProStatus } from '@fixzeo/api-client';
+import { BookingError, useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type MyCrew, type ProJob, type ProProfile, type ProStatus } from '@fixzeo/api-client';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, ProWaitingArt, TextField, useTheme } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, Power, Users } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, Power, Users, X } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -15,6 +15,7 @@ import { TradeIcon } from '../Booking/BookingComponents';
 import { TicketStatus } from '../Components/JobTicket';
 import { LanguageButton } from '../Components/LanguageButton';
 import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
+import { ConfirmRow } from '../Components/ConfirmRow';
 import { SosButton } from '../Components/SosButton';
 import { useShareLocation } from '../Location/DeviceLocation';
 import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
@@ -74,12 +75,35 @@ function ErrorBlock({ error, onRetry }: { error: unknown; onRetry: () => void })
 function HeaderActions({ onDark = false }: { onDark?: boolean }) {
   const { signOut } = useAuth();
   const { t } = useTranslation();
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
+  // Sign out asks once first: the icon sits next to the language button and is easy to hit by mistake.
+  const [asking, setAsking] = useState(false);
+  const fg = onDark ? colors.onPrimary : colors.textMuted;
+  if (asking) {
+    return (
+      <View style={[styles.row, { gap: spacing.xs }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('pro.signOutYes')}
+          onPress={() => void signOut()}
+          style={[styles.row, { gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: colors.danger }]}
+        >
+          <LogOut color={colors.onPrimary} size={16} />
+          <AppText variant="label" style={{ color: colors.onPrimary }}>
+            {t('pro.signOutYes')}
+          </AppText>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('common.cancel')} onPress={() => setAsking(false)} hitSlop={10} style={{ padding: 6 }}>
+          <X color={fg} size={20} />
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
       <LanguageButton onDark={onDark} />
-      <Pressable accessibilityRole="button" accessibilityLabel={t('home.signOut')} onPress={() => void signOut()} hitSlop={10} style={{ padding: 6 }}>
-        <LogOut color={onDark ? colors.onPrimary : colors.textMuted} size={22} />
+      <Pressable accessibilityRole="button" accessibilityLabel={t('home.signOut')} onPress={() => setAsking(true)} hitSlop={10} style={{ padding: 6 }}>
+        <LogOut color={fg} size={22} />
       </Pressable>
     </View>
   );
@@ -174,6 +198,9 @@ function ApplyView({ onDone }: { onDone: () => void }) {
             {error}
           </AppText>
         ) : null}
+        <AppText variant="caption" tone="muted" align="center">
+          {trades.length ? t('pro.applyNext') : t('pro.applyPick')}
+        </AppText>
         <Button size="large" label={t('pro.applyCta')} disabled={!trades.length} loading={busy} onPress={apply} />
       </View>
     </View>
@@ -242,6 +269,13 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
   const [jobs, setJobs] = useState<ProJob[] | null>(null);
   const [showCrew, setShowCrew] = useState(false);
   const [crew, setCrew] = useState<MyCrew | null>(null);
+  // A short note at the top: an alert someone else took, or the job just finished.
+  const [notice, setNotice] = useState<{ text: string; tone: 'good' | 'info' } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const refreshJobs = useCallback(async () => setJobs(await pro.jobs()), [pro]);
   usePolling(refreshJobs, 5000, !showCrew);
@@ -280,7 +314,15 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
     j.role === 'partner' ? (
       <PartnerJob key={j.jobId} job={j} onChanged={refreshJobs} onDark={online} />
     ) : (
-      <CurrentJob key={j.jobId} job={j} onChanged={refreshJobs} onDark={online} />
+      <CurrentJob
+        key={j.jobId}
+        job={j}
+        onChanged={refreshJobs}
+        onDark={online}
+        onFinished={(earning) =>
+          setNotice({ tone: 'good', text: earning != null ? t('pro.doneNote', { amount: formatRupees(earning) }) : t('pro.doneNoteNoPay') })
+        }
+      />
     );
 
   if (showCrew) {
@@ -293,7 +335,8 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
 
   return (
     <View style={[styles.root, { backgroundColor: online ? colors.night : colors.background }]}>
-      <View style={{ padding: spacing.lg, gap: spacing.lg }}>
+      {/* The header scrolls with the jobs, so a job in progress gets the whole screen. */}
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing['3xl'] }}>
         <View style={styles.rowBetween}>
           <View style={{ flex: 1 }}>
             <AppText variant="title" accessibilityRole="header" style={{ color: fg }}>
@@ -340,9 +383,21 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
             {toggleError}
           </AppText>
         ) : null}
-      </View>
-
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingTop: 0, gap: spacing.lg, paddingBottom: spacing['3xl'] }}>
+        {notice ? (
+          <View
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[styles.row, { gap: spacing.sm, borderRadius: radius.lg, padding: spacing.md, backgroundColor: notice.tone === 'good' ? colors.successSoft : colors.surfaceRaised }]}
+          >
+            {notice.tone === 'good' ? <Check color={colors.success} size={20} /> : <Clock color={colors.textMuted} size={20} />}
+            <AppText variant="bodyStrong" style={{ flex: 1, color: notice.tone === 'good' ? colors.success : colors.text }}>
+              {notice.text}
+            </AppText>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={() => setNotice(null)} hitSlop={10}>
+              <X color={colors.textMuted} size={18} />
+            </Pressable>
+          </View>
+        ) : null}
         {crew?.requestsForMe.length ? (
           <RequestsForMe
             requests={crew.requestsForMe}
@@ -359,6 +414,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
               key={o.jobId}
               offer={o}
               onGone={() => setOffers((os) => os.filter((x) => x.jobId !== o.jobId))}
+              onTaken={() => setNotice({ tone: 'info', text: t('book.errors.offer_taken') })}
               onAccepted={refreshJobs}
             />
           ))
@@ -366,7 +422,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
           <View style={{ alignItems: 'center', gap: spacing.md, marginTop: spacing.xl }}>
             <ProWaitingArt width={200} />
             <AppText variant="title" align="center" style={{ color: fg }}>
-              {online ? t('pro.online') : t('pro.offline')}
+              {online ? t('pro.waitingTitle') : t('pro.offline')}
             </AppText>
             <AppText align="center" style={{ color: fgMuted }}>
               {online ? t('pro.onlineBody') : t('pro.offlineBody')}
@@ -413,7 +469,7 @@ function CountdownRing({ seconds, fraction }: { seconds: number; fraction: numbe
 }
 
 /** A job alert: accept within the matching window (MATCHING.acceptWindowSeconds) or it goes to the next expert. */
-function OfferCard({ offer, onGone, onAccepted }: { offer: JobOffer; onGone: () => void; onAccepted: () => Promise<void> }) {
+function OfferCard({ offer, onGone, onTaken, onAccepted }: { offer: JobOffer; onGone: () => void; onTaken: () => void; onAccepted: () => Promise<void> }) {
   const pro = useProClient();
   const { t } = useTranslation();
   const { language } = useLanguage();
@@ -449,6 +505,12 @@ function OfferCard({ offer, onGone, onAccepted }: { offer: JobOffer; onGone: () 
       }
       onGone();
     } catch (e) {
+      // Someone else was quicker: the alert goes, with a note saying why.
+      if (e instanceof BookingError && e.code === 'offer_taken') {
+        onTaken();
+        onGone();
+        return;
+      }
       setError(t(getBookingErrorMessageKey(e)));
       setBusy(null);
     }
@@ -513,7 +575,18 @@ function OfferCard({ offer, onGone, onAccepted }: { offer: JobOffer; onGone: () 
  * An inspection visit adds a step after starting: send a quote, wait for the customer's approval,
  * then do the work and mark it done.
  */
-function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => Promise<void>; onDark: boolean }) {
+function CurrentJob({
+  job,
+  onChanged,
+  onDark,
+  onFinished,
+}: {
+  job: ProJob;
+  onChanged: () => Promise<void>;
+  onDark: boolean;
+  /** After "Work done": what the pro earns for the job, if known. */
+  onFinished: (earningPaise: number | null) => void;
+}) {
   const pro = useProClient();
   const { t } = useTranslation();
   const { language } = useLanguage();
@@ -523,11 +596,14 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
   const [error, setError] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [extending, setExtending] = useState(false);
+  const earning = job.estimatePaise != null ? splitLabour(job.estimatePaise).pro : null;
   const inspection = job.jobType === 'diagnose_and_fix';
   const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved');
   // The customer sees the expert on a map while they are on the way, while this screen is open.
   const sharing = useShareLocation(job.status === 'en_route', pro.pingLocation);
   const [returning, setReturning] = useState(false);
+  // "Can't go" and "Work done" can't be undone, so each asks once.
+  const [ask, setAsk] = useState<'return' | 'done' | null>(null);
 
   /** A member who was given this job by the leader can't go: it goes back to the leader. */
   async function handBack() {
@@ -535,6 +611,7 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
     setError(null);
     try {
       await pro.returnJob(job.jobId);
+      setAsk(null);
       await onChanged();
     } catch (e) {
       setError(t(getBookingErrorMessageKey(e)));
@@ -549,6 +626,8 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
     try {
       await pro.advance(job.jobId, to, to === 'started' ? code : undefined);
       setCode('');
+      setAsk(null);
+      if (to === 'work_done') onFinished(earning);
       await onChanged();
     } catch (e) {
       setError(t(getBookingErrorMessageKey(e)));
@@ -556,8 +635,6 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
       setBusy(false);
     }
   }
-
-  const earning = job.estimatePaise != null ? splitLabour(job.estimatePaise).pro : null;
 
   if (extending) {
     return (
@@ -603,6 +680,10 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
             </AppText>
           ) : null}
         </View>
+        {/* SOS first, so it is on screen in an emergency without scrolling. */}
+        {job.status === 'en_route' || job.status === 'arrived' || job.status === 'started' ? (
+          <SosButton onRaise={(where) => pro.raiseSos(job.jobId, where)} />
+        ) : null}
         <View style={{ gap: 2 }}>
           <AppText variant="title">{t(`trades.${job.trade}`)}</AppText>
           <AppText tone="muted">{t('pro.customer', { name: job.customerName })}</AppText>
@@ -651,8 +732,16 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
         {job.sentBy ? (
           <View style={{ gap: spacing.sm, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md }}>
             <AppText variant="bodyStrong">{t('pro.crew.job.sentBy', { leader: job.sentBy.giverName, crew: job.sentBy.crewName })}</AppText>
-            {job.status === 'accepted' ? (
-              <Button variant="secondary" label={t('pro.crew.job.cantGo')} loading={returning} onPress={() => void handBack()} />
+            {job.status === 'accepted' && ask === 'return' ? (
+              <ConfirmRow
+                text={t('pro.crew.job.cantGoConfirm', { leader: job.sentBy.giverName })}
+                yes={t('pro.crew.job.cantGoYes')}
+                busy={returning}
+                onYes={() => void handBack()}
+                onNo={() => setAsk(null)}
+              />
+            ) : job.status === 'accepted' ? (
+              <Button variant="secondary" label={t('pro.crew.job.cantGo')} onPress={() => setAsk('return')} />
             ) : null}
           </View>
         ) : null}
@@ -668,6 +757,7 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
           <View style={{ gap: spacing.md }}>
             <TextField
               label={t('pro.enterCode')}
+              outlined
               value={code}
               onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 4))}
               keyboardType="number-pad"
@@ -694,8 +784,10 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
             {t('pro.quote.approved', { total: formatRupees(job.quote.totalPaise) })}
           </AppText>
         ) : null}
-        {canFinish ? (
-          <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} loading={busy} onPress={() => advance('work_done')} />
+        {canFinish && ask === 'done' ? (
+          <ConfirmRow text={t('pro.workDoneConfirm')} yes={t('pro.workDoneYes')} busy={busy} onYes={() => void advance('work_done')} onNo={() => setAsk(null)} />
+        ) : canFinish ? (
+          <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} onPress={() => setAsk('done')} />
         ) : null}
         {canFinish && job.extension?.status === 'pending' ? (
           <View style={{ gap: spacing.xs }}>
@@ -730,9 +822,6 @@ function CurrentJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => 
           <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
             {t('pro.locationOff')}
           </AppText>
-        ) : null}
-        {job.status === 'en_route' || job.status === 'arrived' || job.status === 'started' ? (
-          <SosButton onRaise={(where) => pro.raiseSos(job.jobId, where)} />
         ) : null}
       </View>
     </Animated.View>

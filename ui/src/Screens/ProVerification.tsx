@@ -191,9 +191,13 @@ function IdentityForm({ check, onSent }: { check: VerificationCheck; onSent: () 
   }
 
   async function send() {
-    if (!doc) return setError(t('book.errors.invalid_document'));
-    if (!/^[0-9A-Z]{4}$/.test(last4)) return setError(t('book.errors.invalid_last4'));
-    if (!consent) return setError(t('book.errors.consent_required'));
+    // Every missing piece at once, so one tap of Send shows all that is left to fill in.
+    const missing = [
+      !doc ? t('book.errors.invalid_document') : null,
+      !/^[0-9A-Z]{4}$/.test(last4) ? t('book.errors.invalid_last4') : null,
+      !consent ? t('book.errors.consent_required') : null,
+    ].filter((m): m is string => !!m);
+    if (missing.length || !doc) return setError(missing.join('\n'));
     setBusy(true);
     setError(null);
     try {
@@ -216,14 +220,21 @@ function IdentityForm({ check, onSent }: { check: VerificationCheck; onSent: () 
       </AppText>
       <View style={[styles.wrap, { gap: spacing.sm }]} accessibilityRole="radiogroup">
         {DOCUMENTS.map((d) => (
-          <ChoiceChip key={d} label={t(`pro.verify.docs.${d}`)} selected={doc === d} onPress={() => setDoc(d)} />
+          <ChoiceChip key={d} label={t(`pro.verify.docs.${d}`)} selected={doc === d} onPress={() => {
+              setDoc(d);
+              setError(null);
+            }}
+          />
         ))}
       </View>
       <TextField
         label={t('pro.verify.last4Label')}
         helper={t('pro.verify.last4Help')}
         value={last4}
-        onChangeText={(v) => setLast4(v.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 4))}
+        onChangeText={(v) => {
+          setLast4(v.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 4));
+          setError(null);
+        }}
         autoCapitalize="characters"
         autoCorrect={false}
         maxLength={4}
@@ -231,7 +242,10 @@ function IdentityForm({ check, onSent }: { check: VerificationCheck; onSent: () 
       <Pressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked: consent }}
-        onPress={() => setConsent((c) => !c)}
+        onPress={() => {
+          setConsent((c) => !c);
+          setError(null);
+        }}
         style={[styles.row, { gap: spacing.sm, alignItems: 'flex-start' }]}
       >
         <View

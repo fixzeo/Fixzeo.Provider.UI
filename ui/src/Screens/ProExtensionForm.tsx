@@ -32,6 +32,16 @@ export function ProExtensionForm({ job, onSent, onBack }: { job: ProJob; onSent:
 
   const day = days.find((d) => d.date === date);
   const ready = !!reason && done.trim().length >= NOTE_MIN && left.trim().length >= NOTE_MIN && !!slot;
+  // Name the first thing still missing, instead of a grey button with no reason.
+  const missing = !reason
+    ? t('pro.extend.needReason')
+    : done.trim().length < NOTE_MIN
+      ? t('pro.extend.needDone')
+      : left.trim().length < NOTE_MIN
+        ? t('pro.extend.needLeft')
+        : !slot
+          ? t('pro.extend.needSlot')
+          : null;
 
   async function send() {
     if (!ready || busy || !reason || !slot) return;
@@ -105,6 +115,11 @@ export function ProExtensionForm({ job, onSent, onBack }: { job: ProJob; onSent:
       {error ? (
         <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
           {error}
+        </AppText>
+      ) : null}
+      {missing ? (
+        <AppText variant="caption" tone="muted" align="center" accessibilityLiveRegion="polite">
+          {missing}
         </AppText>
       ) : null}
       <Button size="large" label={t('pro.extend.send')} disabled={!ready} loading={busy} onPress={send} />
