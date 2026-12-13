@@ -1,4 +1,14 @@
 import { BookingError, useAuth, useProClient, usePolling, type JobOffer, type JobStatus, type MyCrew, type ProJob, type ProProfile, type ProStatus } from '@fixzeo/api-client';
+import {
+  BOOKABLE_TRADES,
+  formatSlotTime,
+  getBookingErrorMessageKey,
+  getLocalizedText,
+  SosButton,
+  TicketStatus,
+  TradeIcon,
+  useShareLocation,
+} from '@fixzeo/app-shell';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, ProWaitingArt, TextField, useTheme } from '@fixzeo/ui';
@@ -9,15 +19,8 @@ import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
-import { BOOKABLE_TRADES } from '../Booking/BookingDraft';
-import { formatSlotTime, getLocalizedText } from '../Booking/BookingFormatters';
-import { TradeIcon } from '../Booking/BookingComponents';
-import { TicketStatus } from '../Components/JobTicket';
 import { LanguageButton } from '../Components/LanguageButton';
-import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 import { ConfirmRow } from '../Components/ConfirmRow';
-import { SosButton } from '../Components/SosButton';
-import { useShareLocation } from '../Location/DeviceLocation';
 import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
 import { ProExtensionForm } from './ProExtensionForm';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
@@ -41,9 +44,17 @@ export function ProHomeScreen() {
       setError(e);
     }
   }, [pro]);
+  // First load: the error is still empty, so only the result is set (load() clears it on retry).
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    pro.getProfile().then(
+      (p) => active && setProfile(p),
+      (e: unknown) => active && setError(e),
+    );
+    return () => {
+      active = false;
+    };
+  }, [pro]);
 
   let body: React.ReactNode;
   if (profile === undefined && !error) body = <ActivityIndicator color={colors.primary} style={{ marginTop: 80 }} />;

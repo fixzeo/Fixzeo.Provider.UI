@@ -1,13 +1,10 @@
 import { EXTENSION_REASONS, useProClient, type ExtensionReason, type ProJob } from '@fixzeo/api-client';
+import { ChoiceChip as Chip, formatRelativeDay, getBookingErrorMessageKey } from '@fixzeo/app-shell';
 import { useTranslation } from '@fixzeo/i18n';
 import { formatSlotHours, getBookableSlotDays } from '@fixzeo/shared';
 import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-
-import { formatRelativeDay } from '../Booking/BookingFormatters';
-import { ChoiceChip as Chip } from '../Components/ChoiceChip';
-import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 /** The next visit can be booked up to this many calendar days ahead (same rule as the server). */
 const DAYS_AHEAD = 7;

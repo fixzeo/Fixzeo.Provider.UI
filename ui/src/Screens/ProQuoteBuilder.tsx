@@ -1,14 +1,11 @@
 import { useProClient, type ProJob, type QuoteOption } from '@fixzeo/api-client';
+import { getBookingErrorMessageKey, getLocalizedText, QuantityStepper } from '@fixzeo/app-shell';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees } from '@fixzeo/shared';
 import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
 import { Plus, Search, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-
-import { getLocalizedText } from '../Booking/BookingFormatters';
-import { QuantityStepper } from '../Booking/BookingComponents';
-import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 interface Line {
   quantity: number;

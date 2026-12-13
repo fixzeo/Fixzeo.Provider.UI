@@ -1,4 +1,5 @@
 import { useAuth, useProClient, type CrewRequestForMe, type CrewRequestKind, type MyCrew, type ProJob, type TeamMate } from '@fixzeo/api-client';
+import { formatSlotTime, getBookingErrorMessageKey, getLocalizedText } from '@fixzeo/app-shell';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, splitLabour } from '@fixzeo/shared';
 import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
@@ -7,9 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
-import { formatSlotTime, getLocalizedText } from '../Booking/BookingFormatters';
 import { ConfirmRow } from '../Components/ConfirmRow';
-import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 /** A round face photo, or the first letter of the name when there is no photo. */
 export function Face({ uri, name, size = 44 }: { uri: string | null; name: string; size?: number }) {
@@ -39,9 +38,17 @@ function useCrew() {
       setError(t(getBookingErrorMessageKey(e)));
     }
   }, [pro, t]);
+  // First load: the error is still empty, so only the result is set (load() clears it on refresh).
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    pro.myCrew().then(
+      (c) => active && setCrew(c),
+      (e: unknown) => active && setError(t(getBookingErrorMessageKey(e))),
+    );
+    return () => {
+      active = false;
+    };
+  }, [pro, t]);
   return { crew, error, load };
 }
 
@@ -473,9 +480,13 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
   const [members, setMembers] = useState<TeamMate[] | null>(null);
   const { busy, error, run } = useAction();
 
+  // Opening the list clears the old one (see open), then the current teammates load.
+  const open = (kind: CrewRequestKind) => {
+    setMembers(null);
+    setChoosing(kind);
+  };
   useEffect(() => {
     if (!choosing) return;
-    setMembers(null);
     pro.myCrew().then(
       (c) => setMembers(c.mates),
       () => setMembers([]),
@@ -609,9 +620,9 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
       ))}
       <ErrorText error={error} />
       {canJoin ? (
-        <Button variant="secondary" label={t('pro.crew.job.takeAlong')} icon={<UserPlus color={colors.primary} size={20} />} onPress={() => setChoosing('join')} />
+        <Button variant="secondary" label={t('pro.crew.job.takeAlong')} icon={<UserPlus color={colors.primary} size={20} />} onPress={() => open('join')} />
       ) : null}
-      {canTransfer ? <Button variant="ghost" label={t('pro.crew.job.giveJob')} onPress={() => setChoosing('transfer')} /> : null}
+      {canTransfer ? <Button variant="ghost" label={t('pro.crew.job.giveJob')} onPress={() => open('transfer')} /> : null}
     </View>
   );
 }

@@ -1,13 +1,11 @@
 import { useProClient, type IdDocument, type PhotoFile, type VerificationCheck, type VerificationCheckType } from '@fixzeo/api-client';
+import { ChoiceChip, getBookingErrorMessageKey } from '@fixzeo/app-shell';
 import { useTranslation } from '@fixzeo/i18n';
 import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
 import { BadgeCheck, Camera, Check, IdCard, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-
-import { ChoiceChip } from '../Components/ChoiceChip';
-import { getBookingErrorMessageKey } from '../Errors/ErrorMessageKeys';
 
 const DOCUMENTS: IdDocument[] = ['aadhaar', 'pan', 'driving_licence', 'voter_id', 'passport'];
 
@@ -52,9 +50,17 @@ export function ProVerification({ header }: { header: ReactNode }) {
       setLoadError(t(getBookingErrorMessageKey(e)));
     }
   }, [pro, t]);
+  // First load: the error is still empty, so only the result is set (load() clears it on retry).
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    pro.verification().then(
+      (c) => active && setChecks(c),
+      (e: unknown) => active && setLoadError(t(getBookingErrorMessageKey(e))),
+    );
+    return () => {
+      active = false;
+    };
+  }, [pro, t]);
 
   const passed = checks?.filter((c) => c.status === 'passed').length ?? 0;
 
