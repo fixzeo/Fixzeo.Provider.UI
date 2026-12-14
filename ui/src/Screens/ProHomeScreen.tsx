@@ -497,9 +497,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
                 </>
               ) : (
                 <>
-                  <AppText variant="heading" align="center">
-                    {t('pro.offlineBody')}
-                  </AppText>
+                  {/* The online card above already says "Go online to get job alerts near you." */}
                   <View style={{ alignSelf: 'stretch' }}>
                     <Button variant="warm" size="large" label={t('pro.goOnline')} loading={toggling} onPress={() => void toggleOnline()} />
                   </View>
