@@ -72,7 +72,7 @@ export function ProVerification({ header }: { header: ReactNode }) {
       </View>
       <Animated.View
         entering={FadeInDown.duration(400)}
-        style={{ gap: spacing.sm, backgroundColor: colors.primary, borderRadius: radius.xl, padding: spacing.xl }}
+        style={{ gap: spacing.sm, backgroundColor: colors.ink, borderRadius: radius.xl, padding: spacing.xl }}
       >
         <View style={[styles.row, { gap: spacing.sm }]}>
           <BadgeCheck color={colors.onPrimary} size={26} />
@@ -115,7 +115,7 @@ export function ProVerification({ header }: { header: ReactNode }) {
           {checks.map((c) => (
             <View
               key={c.check}
-              style={{ gap: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.lg, boxShadow: shadows.card }}
+              style={{ gap: spacing.md, backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.lg, boxShadow: shadows.card }}
             >
               <CheckHeader check={c} />
               {c.status === 'failed' && c.note ? (
@@ -252,7 +252,7 @@ function IdentityForm({ check, onSent }: { check: VerificationCheck; onSent: () 
           setConsent((c) => !c);
           setError(null);
         }}
-        style={[styles.row, { gap: spacing.sm, alignItems: 'flex-start' }]}
+        style={[styles.row, { gap: spacing.sm, alignItems: 'flex-start', minHeight: 44, paddingVertical: spacing.xs }]}
       >
         <View
           style={[

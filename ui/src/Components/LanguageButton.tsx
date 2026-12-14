@@ -26,11 +26,11 @@ export function LanguageButton({ onDark = false }: { onDark?: boolean }) {
         </AppText>
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable accessibilityLabel={t('common.back')} onPress={() => setOpen(false)} style={[styles.backdrop, { padding: spacing.xl }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} onPress={() => setOpen(false)} style={[styles.backdrop, { padding: spacing.xl, backgroundColor: colors.overlay }]}>
           <View
             accessibilityRole="radiogroup"
             onStartShouldSetResponder={() => true}
-            style={[styles.sheet, { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm }]}
+            style={[styles.sheet, { backgroundColor: colors.surface, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.sm }]}
           >
             <AppText variant="bodyStrong">{t('account.language')}</AppText>
             {LANGUAGES.map((lang) => {
@@ -71,7 +71,7 @@ export function LanguageButton({ onDark = false }: { onDark?: boolean }) {
 
 const styles = StyleSheet.create({
   button: { flexDirection: 'row', alignItems: 'center' },
-  backdrop: { flex: 1, justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.45)' },
+  backdrop: { flex: 1, justifyContent: 'center' },
   sheet: { width: '100%', maxWidth: 420, alignSelf: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52 },
 });

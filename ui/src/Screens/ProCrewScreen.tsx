@@ -2,8 +2,8 @@ import { useAuth, useProClient, type CrewRequestForMe, type CrewRequestKind, typ
 import { formatSlotTime, getBookingErrorMessageKey, getLocalizedText } from '@fixzeo/app-shell';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, splitLabour } from '@fixzeo/shared';
-import { AppText, Button, TextField, useTheme } from '@fixzeo/ui';
-import { ArrowLeft, Clock, MapPin, UserPlus, Users } from 'lucide-react-native';
+import { AppText, Button, Card, InfoRow, StatusPill, TextField, useTheme } from '@fixzeo/ui';
+import { ArrowLeft, Clock, MapPin, UserPlus, UserRound, Users } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -127,7 +127,7 @@ export function ProCrewScreen({ onBack }: { onBack: () => void }) {
                     <AppText variant="bodyStrong">{m.name}</AppText>
                     <StatusPill
                       label={m.isLeader ? t('pro.crew.leader') : m.busy ? t('pro.crew.busy') : m.verified ? t('pro.crew.verified') : t('pro.crew.notVerified')}
-                      tone={m.isLeader ? 'wait' : m.busy ? 'wait' : m.verified ? 'good' : 'muted'}
+                      tone={m.isLeader ? 'neutral' : m.busy ? 'info' : m.verified ? 'success' : 'warning'}
                     />
                   </View>
                 </View>
@@ -148,7 +148,7 @@ export function ProCrewScreen({ onBack }: { onBack: () => void }) {
                   <AppText style={{ flex: 1 }}>
                     {t(`trades.${j.trade}`)} · {j.memberName}
                   </AppText>
-                  <StatusPill label={t(`live.steps.${j.status as 'accepted'}`)} tone="wait" />
+                  <StatusPill label={t(`live.steps.${j.status as 'accepted'}`)} tone="info" />
                 </View>
               ))}
             </Card>
@@ -156,18 +156,6 @@ export function ProCrewScreen({ onBack }: { onBack: () => void }) {
         </>
       )}
     </ScrollView>
-  );
-}
-
-function Card({ children }: { children: React.ReactNode }) {
-  const { colors, spacing, radius, shadows } = useTheme();
-  return (
-    <Animated.View
-      entering={FadeInDown.duration(300)}
-      style={{ gap: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.lg, boxShadow: shadows.card }}
-    >
-      {children}
-    </Animated.View>
   );
 }
 
@@ -189,6 +177,7 @@ function LeaveButton({ crewName, onLeave }: { crewName: string; onLeave: () => P
       <ErrorText error={error} />
       {asking ? (
         <ConfirmRow
+          danger
           text={t('pro.crew.leaveConfirm', { crew: crewName })}
           yes={t('pro.crew.leaveYes')}
           busy={busy === 'leave'}
@@ -278,27 +267,10 @@ function InvitesForMe({ crew, onChanged }: { crew: MyCrew; onChanged: () => Prom
   );
 }
 
-function StatusPill({ label, tone }: { label: string; tone: 'good' | 'wait' | 'bad' | 'muted' }) {
-  const { colors, radius } = useTheme();
-  const c = {
-    good: { bg: colors.successSoft, fg: colors.success },
-    wait: { bg: colors.primarySoft, fg: colors.primaryText },
-    bad: { bg: colors.dangerSoft, fg: colors.danger },
-    muted: { bg: colors.surfaceRaised, fg: colors.textMuted },
-  }[tone];
-  return (
-    <View style={{ backgroundColor: c.bg, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 2, alignSelf: 'flex-start' }}>
-      <AppText variant="label" style={{ color: c.fg }}>
-        {label}
-      </AppText>
-    </View>
-  );
-}
-
 function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promise<void> }) {
   const pro = useProClient();
   const { t } = useTranslation();
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const led = crew.led!;
   const [phone, setPhone] = useState('');
   const { busy, error, run } = useAction();
@@ -308,7 +280,7 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
 
   return (
     <>
-      <View style={{ backgroundColor: colors.primary, borderRadius: 16, padding: spacing.lg, gap: 4 }}>
+      <View style={{ backgroundColor: colors.ink, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.xs }}>
         <AppText variant="title" style={{ color: colors.onPrimary }}>
           {led.name}
         </AppText>
@@ -327,6 +299,7 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
         {led.members.map((m) =>
           removing === m.proId ? (
             <ConfirmRow
+              danger
               key={m.proId}
               text={t('pro.crew.removeConfirm', { name: m.name })}
               yes={t('pro.crew.removeYes')}
@@ -347,7 +320,7 @@ function LeaderView({ crew, onChanged }: { crew: MyCrew; onChanged: () => Promis
               <AppText variant="bodyStrong">{m.name}</AppText>
               <StatusPill
                 label={m.busy ? t('pro.crew.busy') : m.verified ? t('pro.crew.verified') : t('pro.crew.notVerified')}
-                tone={m.busy ? 'wait' : m.verified ? 'good' : 'muted'}
+                tone={m.busy ? 'info' : m.verified ? 'success' : 'warning'}
               />
             </View>
             <Button variant="ghost" label={t('pro.crew.remove')} disabled={!!busy} onPress={() => setRemoving(m.proId)} />
@@ -421,7 +394,9 @@ export function RequestsForMe({ requests, onChanged }: { requests: CrewRequestFo
           <View style={[styles.row, styles.wrap, { gap: spacing.lg }]}>
             <View style={[styles.row, { gap: spacing.xs }]}>
               <MapPin color={colors.primary} size={16} />
-              <AppText variant="bodyStrong">{r.area}</AppText>
+              <AppText variant="bodyStrong" style={{ flexShrink: 1 }}>
+                {r.area}
+              </AppText>
             </View>
             <View style={[styles.row, { gap: spacing.xs }]}>
               <Clock color={colors.primary} size={16} />
@@ -481,17 +456,21 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
   const { busy, error, run } = useAction();
 
   // Opening the list clears the old one (see open), then the current teammates load.
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const open = (kind: CrewRequestKind) => {
     setMembers(null);
+    setMembersError(null);
     setChoosing(kind);
   };
   useEffect(() => {
     if (!choosing) return;
     pro.myCrew().then(
       (c) => setMembers(c.mates),
-      () => setMembers([]),
+      // Say it failed (with Retry) rather than "nobody is free".
+      (e: unknown) => setMembersError(t(getBookingErrorMessageKey(e))),
     );
-  }, [choosing, pro]);
+  }, [choosing, pro, t, attempt]);
 
   const pendingJoins = job.requests.filter((r) => r.status === 'pending' && r.kind === 'join').length;
   const canJoin = job.partners.length + pendingJoins < 3;
@@ -515,7 +494,21 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
         <AppText variant="caption" tone="muted">
           {choosing === 'join' ? t('pro.crew.job.helpJoin') : t('pro.crew.job.helpTransfer')}
         </AppText>
-        {!members ? <ActivityIndicator color={colors.primary} /> : null}
+        {membersError ? (
+          <View style={{ gap: spacing.sm }}>
+            <ErrorText error={membersError} />
+            <Button
+              variant="secondary"
+              label={t('common.retry')}
+              onPress={() => {
+                setMembersError(null);
+                setAttempt((n) => n + 1);
+              }}
+            />
+          </View>
+        ) : !members ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : null}
         {members && !members.some(usable) ? <AppText tone="muted">{t('pro.crew.job.noneFree')}</AppText> : null}
         {members && !members.some(usable) && choosing === 'transfer' && job.partners.some((p) => members.some((m) => m.proId === p.proId)) ? (
           <AppText variant="bodyStrong">{t('pro.crew.job.noneFreeTransferHint')}</AppText>
@@ -631,7 +624,7 @@ export function TeamOnJob({ job, onChanged }: { job: ProJob; onChanged: () => Pr
  * A job this pro goes along on: address and time, read only. The job's expert does the steps and
  * has the customer's code; this pro can still say "Can't go".
  */
-export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged: () => Promise<void>; onDark: boolean }) {
+export function PartnerJob({ job, onChanged }: { job: ProJob; onChanged: () => Promise<void> }) {
   const pro = useProClient();
   const { session } = useAuth();
   const { t } = useTranslation();
@@ -640,37 +633,33 @@ export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged:
   const { busy, error, run } = useAction();
   const [asking, setAsking] = useState(false);
   return (
-    <Animated.View entering={FadeInDown} style={{ gap: spacing.md }}>
-      <AppText variant="heading" accessibilityRole="header" style={{ color: onDark ? colors.onInk : colors.text }}>
+    <Animated.View entering={FadeInDown} style={{ gap: spacing.sm }}>
+      <AppText variant="label" tone="muted" accessibilityRole="header" style={styles.sectionLabel}>
         {job.status === 'accepted' ? t('pro.bookedJob') : t('pro.currentJob')}
       </AppText>
-      <View style={{ backgroundColor: onDark ? colors.background : colors.surfaceRaised, borderRadius: radius.xl, padding: spacing.lg, gap: spacing.md }}>
+      <Card>
+        <StatusPill tone={job.status === 'started' ? 'success' : job.status === 'accepted' ? 'neutral' : 'info'} label={t(`live.steps.${job.status as 'accepted'}`)} />
         <View style={[styles.row, { gap: spacing.sm, backgroundColor: colors.primarySoft, borderRadius: radius.md, padding: spacing.md }]}>
-          <Users color={colors.primary} size={22} />
+          <Users color={colors.primary} size={20} />
           <AppText variant="bodyStrong" style={{ flex: 1 }}>
             {t('pro.crew.job.goingWith', { name: job.leadName })}
           </AppText>
         </View>
-        <AppText variant="label" tone="muted">
-          {t(`live.steps.${job.status as 'accepted'}`)}
-        </AppText>
         <View style={{ gap: 2 }}>
-          <AppText variant="title">{t(`trades.${job.trade}`)}</AppText>
-          <AppText tone="muted">{t('pro.customer', { name: job.customerName })}</AppText>
+          <AppText variant="heading">{t(`trades.${job.trade}`)}</AppText>
+          {job.items.map((i, k) => (
+            <AppText key={k} tone="muted">
+              {getLocalizedText(i.name, language)}
+              {i.quantity > 1 ? ` × ${i.quantity}` : ''}
+            </AppText>
+          ))}
         </View>
-        {job.items.map((i, k) => (
-          <AppText key={k}>
-            {getLocalizedText(i.name, language)}
-            {i.quantity > 1 ? ` × ${i.quantity}` : ''}
-          </AppText>
-        ))}
-        <View style={[styles.row, { gap: spacing.sm, alignItems: 'flex-start' }]}>
-          <MapPin color={colors.primary} size={18} />
-          <AppText style={{ flex: 1 }}>{job.address}</AppText>
-        </View>
-        <View style={[styles.row, { gap: spacing.sm }]}>
-          <Clock color={colors.primary} size={18} />
-          <AppText>{job.requestedNow || !job.slotStart ? t('pro.whenNow') : formatSlotTime(job.slotStart, t)}</AppText>
+        <View style={{ gap: spacing.sm }}>
+          <InfoRow icon={<UserRound color={colors.textMuted} size={18} />}>{t('pro.customer', { name: job.customerName })}</InfoRow>
+          <InfoRow icon={<MapPin color={colors.textMuted} size={18} />}>{job.address}</InfoRow>
+          <InfoRow icon={<Clock color={colors.textMuted} size={18} />}>
+            {job.requestedNow || !job.slotStart ? t('pro.whenNow') : formatSlotTime(job.slotStart, t)}
+          </InfoRow>
         </View>
         <AppText variant="caption" tone="muted">
           {t('pro.crew.job.partnerHelp', { name: job.leadName })}
@@ -678,6 +667,7 @@ export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged:
         <ErrorText error={error} />
         {job.status !== 'started' && session && asking ? (
           <ConfirmRow
+            danger
             text={t('pro.crew.job.cantGoPartnerConfirm', { name: job.leadName })}
             yes={t('pro.crew.job.cantGoYes')}
             busy={busy === 'off'}
@@ -692,7 +682,7 @@ export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged:
         ) : job.status !== 'started' && session ? (
           <Button variant="secondary" label={t('pro.crew.job.cantGo')} onPress={() => setAsking(true)} />
         ) : null}
-      </View>
+      </Card>
     </Animated.View>
   );
 }
@@ -700,4 +690,5 @@ export function PartnerJob({ job, onChanged, onDark }: { job: ProJob; onChanged:
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  sectionLabel: { textTransform: 'uppercase', letterSpacing: 0.6 },
 });

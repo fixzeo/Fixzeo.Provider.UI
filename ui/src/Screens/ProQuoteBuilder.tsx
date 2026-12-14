@@ -33,6 +33,8 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped by "Retry" to load the price list again.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -43,7 +45,7 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
     return () => {
       alive = false;
     };
-  }, [pro, job.jobId, t]);
+  }, [pro, job.jobId, t, attempt]);
 
   const byId = useMemo(() => new Map((options ?? []).map((o) => [o.serviceId, o])), [options]);
   const priceOf = (o: QuoteOption, line: Line) => (o.minPaise === o.maxPaise ? o.minPaise : Math.round(Number(line.priceText) * 100));
@@ -97,6 +99,13 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
     return (
       <View style={{ gap: spacing.md }}>
         <AppText tone="danger">{loadError}</AppText>
+        <Button
+          label={t('common.retry')}
+          onPress={() => {
+            setLoadError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
         <Button variant="secondary" label={t('pro.quote.back')} onPress={onBack} />
       </View>
     );
@@ -116,12 +125,12 @@ export function ProQuoteBuilder({ job, onSent, onBack }: { job: ProJob; onSent: 
         const fixed = o.minPaise === o.maxPaise;
         const ok = priceOk(o, line);
         return (
-          <View key={o.serviceId} style={{ gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
+          <View key={o.serviceId} style={{ gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.background }}>
             <View style={[styles.row, { gap: spacing.sm }]}>
               <AppText variant="bodyStrong" style={{ flex: 1 }}>
                 {name}
               </AppText>
-              <Pressable accessibilityRole="button" accessibilityLabel={`${t('pro.quote.remove')} ${name}`} hitSlop={10} onPress={() => remove(o.serviceId)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`${t('pro.quote.remove')} ${name}`} hitSlop={13} onPress={() => remove(o.serviceId)}>
                 <X color={colors.textMuted} size={18} />
               </Pressable>
             </View>
