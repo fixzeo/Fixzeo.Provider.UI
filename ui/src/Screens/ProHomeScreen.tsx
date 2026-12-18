@@ -11,7 +11,7 @@ import {
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, Card, Divider, InfoRow, ProgressSteps, ProWaitingArt, StatusPill, TextField, Toggle, useTheme, type PillTone } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, X } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, Wallet, X } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -21,6 +21,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { LanguageButton } from '../Components/LanguageButton';
 import { ConfirmRow } from '../Components/ConfirmRow';
 import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
+import { CollectCashCard, ProEarningsScreen } from './ProEarningsScreen';
 import { ProExtensionForm } from './ProExtensionForm';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
 import { ProVerification } from './ProVerification';
@@ -282,6 +283,9 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
   const [offers, setOffers] = useState<JobOffer[]>([]);
   const [jobs, setJobs] = useState<ProJob[] | null>(null);
   const [showCrew, setShowCrew] = useState(false);
+  const [showEarnings, setShowEarnings] = useState(false);
+  // Right after "Work done": the cash to take from the customer.
+  const [collect, setCollect] = useState<{ jobId: string; totalPaise: number } | null>(null);
   const [crew, setCrew] = useState<MyCrew | null>(null);
   // A short note at the top: an alert someone else took, or the job just finished.
   const [notice, setNotice] = useState<{ text: string; tone: 'good' | 'info' } | null>(null);
@@ -340,9 +344,10 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
         key={j.jobId}
         job={j}
         onChanged={refreshJobs}
-        onFinished={(earning) =>
-          setNotice({ tone: 'good', text: earning != null ? t('pro.doneNote', { amount: formatRupees(earning) }) : t('pro.doneNoteNoPay') })
-        }
+        onFinished={(earning, jobId, billPaise) => {
+          setCollect(billPaise > 0 ? { jobId, totalPaise: billPaise } : null);
+          setNotice({ tone: 'good', text: earning != null ? t('pro.doneNote', { amount: formatRupees(earning) }) : t('pro.doneNoteNoPay') });
+        }}
       />
     );
 
@@ -350,6 +355,13 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
         <ProCrewScreen onBack={() => setShowCrew(false)} />
+      </View>
+    );
+  }
+  if (showEarnings) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <ProEarningsScreen onBack={() => setShowEarnings(false)} />
       </View>
     );
   }
@@ -378,6 +390,14 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
                 {name ? t('home.greetingName', { name }) : t('home.pro.greeting')}
               </AppText>
             </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('pro.earn.open')}
+              onPress={() => setShowEarnings(true)}
+              style={({ pressed }) => [styles.roundButton, { backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)' }]}
+            >
+              <Wallet color={colors.onInk} size={20} />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={teamInvite ? t('pro.crew.inviteBanner', { crew: teamInvite }) : t('pro.crew.open')}
@@ -458,6 +478,17 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
                 <X color={colors.textMuted} size={18} />
               </Pressable>
             </View>
+          ) : null}
+          {collect ? (
+            <CollectCashCard
+              jobId={collect.jobId}
+              totalPaise={collect.totalPaise}
+              onLater={() => setCollect(null)}
+              onDone={(receipt) => {
+                setCollect(null);
+                setNotice({ tone: 'good', text: t('pro.cash.recorded', { amount: formatRupees(receipt.proPaise) }) });
+              }}
+            />
           ) : null}
           {crew?.requestsForMe.length ? (
             <RequestsForMe
@@ -673,8 +704,8 @@ function CurrentJob({
 }: {
   job: ProJob;
   onChanged: () => Promise<void>;
-  /** After "Work done": what the pro earns for the job, if known. */
-  onFinished: (earningPaise: number | null) => void;
+  /** After "Work done" (or an advice-only visit): what the pro earns, if known, and the bill to collect in cash. */
+  onFinished: (earningPaise: number | null, jobId: string, billPaise: number) => void;
 }) {
   const pro = useProClient();
   const { t } = useTranslation();
@@ -685,7 +716,9 @@ function CurrentJob({
   const [error, setError] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [extending, setExtending] = useState(false);
-  const earning = job.estimatePaise != null ? splitLabour(job.estimatePaise).pro : null;
+  // The pro keeps every rupee of the parts; the 80% share applies to labour only.
+  const partsBilled = ['approved', 'in_progress', 'completed'].includes(job.caseStatus) ? (job.quote?.partsTotalPaise ?? 0) : 0;
+  const earning = job.estimatePaise != null ? splitLabour(Math.max(0, job.estimatePaise - partsBilled)).pro + partsBilled : null;
   const inspection = job.jobType === 'diagnose_and_fix';
   const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved');
   // The customer sees the expert on a map while they are on the way, while this screen is open.
@@ -716,7 +749,7 @@ function CurrentJob({
       await pro.advance(job.jobId, to, to === 'started' ? code : undefined);
       setCode('');
       setAsk(null);
-      if (to === 'work_done') onFinished(earning);
+      if (to === 'work_done') onFinished(earning, job.jobId, job.estimatePaise ?? 0);
       await onChanged();
     } catch (e) {
       setError(t(getBookingErrorMessageKey(e)));
@@ -746,8 +779,10 @@ function CurrentJob({
         <ProQuoteBuilder
           job={job}
           onBack={() => setQuoting(false)}
-          onSent={async () => {
+          onSent={async (advice) => {
             setQuoting(false);
+            // Advice only ends the visit: the visit fee is the bill to collect.
+            if (advice) onFinished(null, job.jobId, job.estimatePaise ?? 0);
             await onChanged();
           }}
         />
