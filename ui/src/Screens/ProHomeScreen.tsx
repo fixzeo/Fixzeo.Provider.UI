@@ -23,6 +23,7 @@ import { ConfirmRow } from '../Components/ConfirmRow';
 import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
 import { CollectCashCard, ProEarningsScreen } from './ProEarningsScreen';
 import { ProExtensionForm } from './ProExtensionForm';
+import { JobExtras } from './ProJobExtras';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
 import { ProVerification } from './ProVerification';
 
@@ -835,6 +836,7 @@ function CurrentJob({
             <AppText>{job.handover.left}</AppText>
           </View>
         ) : null}
+        <JobExtras job={job} onChanged={onChanged} />
         <View style={{ gap: spacing.sm }}>
           <InfoRow icon={<UserRound color={colors.textMuted} size={18} />}>{t('pro.customer', { name: job.customerName })}</InfoRow>
           <InfoRow icon={<MapPin color={colors.textMuted} size={18} />}>{job.address}</InfoRow>
