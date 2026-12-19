@@ -11,7 +11,7 @@ import {
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, Card, Divider, InfoRow, ProgressSteps, ProWaitingArt, StatusPill, TextField, Toggle, useTheme, type PillTone } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, Wallet, Wrench, X } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, Wallet, Wrench, X, Zap } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -609,7 +609,7 @@ function OfferCard({ offer, onGone, onTaken, onAccepted }: { offer: JobOffer; on
   const pro = useProClient();
   const { t } = useTranslation();
   const { language } = useLanguage();
-  const { colors, spacing } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const [seconds, setSeconds] = useState(() => secondsUntil(offer.expiresAt));
   // The ring empties over the offer's own window: 45 s for "now" jobs, longer for slot bookings.
   const [windowSeconds] = useState(() => Math.max(MATCHING.acceptWindowSeconds, secondsUntil(offer.expiresAt)));
@@ -629,7 +629,8 @@ function OfferCard({ offer, onGone, onTaken, onAccepted }: { offer: JobOffer; on
     return () => clearInterval(timer);
   }, [offer.expiresAt]);
 
-  const earning = offer.estimatePaise != null ? splitLabour(offer.estimatePaise).pro : null;
+  // The priority fee the customer added goes to the expert in full, on top of the 80% share of labour.
+  const earning = offer.estimatePaise != null ? splitLabour(offer.estimatePaise).pro + offer.priorityPaise : null;
 
   async function act(kind: 'accept' | 'decline') {
     setBusy(kind);
@@ -683,6 +684,15 @@ function OfferCard({ offer, onGone, onTaken, onAccepted }: { offer: JobOffer; on
             {offer.requestedNow || !offer.slotStart ? t('pro.whenNow') : formatSlotTime(offer.slotStart, t)}
           </InfoRow>
         </View>
+
+        {offer.priorityPaise > 0 ? (
+          <View style={[styles.row, { gap: spacing.sm, backgroundColor: colors.successSoft, borderRadius: radius.md, padding: spacing.md }]}>
+            <Zap color={colors.success} size={18} />
+            <AppText variant="bodyStrong" style={{ flex: 1 }}>
+              {t('priority.proExtra', { amount: formatRupees(offer.priorityPaise) })}
+            </AppText>
+          </View>
+        ) : null}
 
         {earning != null ? (
           <>
@@ -740,7 +750,9 @@ function CurrentJob({
   const [extending, setExtending] = useState(false);
   // The pro keeps every rupee of the parts; the 80% share applies to labour only.
   const partsBilled = ['approved', 'in_progress', 'completed'].includes(job.caseStatus) ? (job.quote?.partsTotalPaise ?? 0) : 0;
-  const earning = job.estimatePaise != null ? splitLabour(Math.max(0, job.estimatePaise - partsBilled)).pro + partsBilled : null;
+  const earning = job.estimatePaise != null ? splitLabour(Math.max(0, job.estimatePaise - partsBilled)).pro + partsBilled + job.priorityPaise : null;
+  // What the customer pays in cash: the bill plus the priority fee they added.
+  const billTotal = job.estimatePaise != null ? job.estimatePaise + job.priorityPaise : 0;
   const inspection = job.jobType === 'diagnose_and_fix';
   // An appliance out at a workshop is finished by handing it back, not by "work done".
   const [workshopOpen, setWorkshopOpen] = useState(false);
@@ -773,7 +785,7 @@ function CurrentJob({
       await pro.advance(job.jobId, to, to === 'started' ? code : undefined);
       setCode('');
       setAsk(null);
-      if (to === 'work_done') onFinished(earning, job.jobId, job.estimatePaise ?? 0);
+      if (to === 'work_done') onFinished(earning, job.jobId, billTotal);
       await onChanged();
     } catch (e) {
       setError(t(getBookingErrorMessageKey(e)));
@@ -806,7 +818,7 @@ function CurrentJob({
           onSent={async (advice) => {
             setQuoting(false);
             // Advice only ends the visit: the visit fee is the bill to collect.
-            if (advice) onFinished(null, job.jobId, job.estimatePaise ?? 0);
+            if (advice) onFinished(null, job.jobId, billTotal);
             await onChanged();
           }}
         />
@@ -958,7 +970,7 @@ function CurrentJob({
             job={job}
             onLive={setWorkshopOpen}
             onDelivered={() => {
-              onFinished(earning, job.jobId, job.estimatePaise ?? 0);
+              onFinished(earning, job.jobId, billTotal);
               void onChanged();
             }}
           />
