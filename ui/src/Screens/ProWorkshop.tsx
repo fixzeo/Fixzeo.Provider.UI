@@ -119,7 +119,6 @@ export function ProWorkshop({
   const [shops, setShops] = useState<WorkshopShopOption[] | null>(null);
   const [shopId, setShopId] = useState<string | null>(null);
   const [value, setValue] = useState('');
-  const [days, setDays] = useState('3');
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
   const [photos, setPhotos] = useState<PhotoFile[]>([]);
@@ -173,7 +172,7 @@ export function ProWorkshop({
     if (!proposing) return <Button variant="secondary" label={say('workshop.proTitle')} onPress={() => void startProposal()} />;
     const shop = shops?.find((s) => s.id === shopId) ?? null;
     const rupees = Number(value);
-    const valid = !!shop && Number.isFinite(rupees) && rupees > 0 && Number(days) >= 1 && Number(days) <= 14;
+    const valid = !!shop && Number.isFinite(rupees) && rupees > 0;
     return (
       <View style={{ gap: spacing.md, backgroundColor: colors.background, borderRadius: radius.md, padding: spacing.md }}>
         <AppText variant="bodyStrong">{say('workshop.proTitle')}</AppText>
@@ -202,13 +201,15 @@ export function ProWorkshop({
               </AppText>
             ) : null}
             <TextField label={say('workshop.proValue')} value={value} onChangeText={(v) => setValue(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" />
-            <TextField label={say('workshop.proDays')} value={days} onChangeText={(v) => setDays(v.replace(/\D/g, '').slice(0, 2))} keyboardType="number-pad" maxLength={2} />
+            <AppText variant="caption" tone="muted">
+              {say('workshop.proTime')}
+            </AppText>
             <Button
               label={say('workshop.proSend')}
               disabled={!valid}
               loading={busy}
               onPress={() => void run(async () => {
-                await pro.proposeWorkshop(job.jobId, shop!.id, rupees * 100, Number(days));
+                await pro.proposeWorkshop(job.jobId, shop!.id, rupees * 100);
                 setProposing(false);
               })}
             />
