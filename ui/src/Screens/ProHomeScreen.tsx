@@ -11,7 +11,7 @@ import {
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, Card, Divider, InfoRow, ProgressSteps, ProWaitingArt, StatusPill, TextField, Toggle, useTheme, type PillTone } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, Wallet, X } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, Wallet, Wrench, X } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -21,6 +21,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { LanguageButton } from '../Components/LanguageButton';
 import { ConfirmRow } from '../Components/ConfirmRow';
 import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
+import { ProAppliancesScreen } from './ProAppliancesScreen';
 import { CollectCashCard, ProEarningsScreen } from './ProEarningsScreen';
 import { ProExtensionForm } from './ProExtensionForm';
 import { JobExtras } from './ProJobExtras';
@@ -285,6 +286,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
   const [jobs, setJobs] = useState<ProJob[] | null>(null);
   const [showCrew, setShowCrew] = useState(false);
   const [showEarnings, setShowEarnings] = useState(false);
+  const [showAppliances, setShowAppliances] = useState(false);
   // Right after "Work done": the cash to take from the customer.
   const [collect, setCollect] = useState<{ jobId: string; totalPaise: number } | null>(null);
   const [crew, setCrew] = useState<MyCrew | null>(null);
@@ -359,6 +361,13 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
       </View>
     );
   }
+  if (showAppliances) {
+    return (
+      <View style={[styles.root, { backgroundColor: colors.background }]}>
+        <ProAppliancesScreen onBack={() => setShowAppliances(false)} />
+      </View>
+    );
+  }
   if (showEarnings) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -398,6 +407,14 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
               style={({ pressed }) => [styles.roundButton, { backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)' }]}
             >
               <Wallet color={colors.onInk} size={20} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('proAppliances.entry')}
+              onPress={() => setShowAppliances(true)}
+              style={({ pressed }) => [styles.roundButton, { backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)' }]}
+            >
+              <Wrench color={colors.onInk} size={20} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -652,6 +669,9 @@ function OfferCard({ offer, onGone, onTaken, onAccepted }: { offer: JobOffer; on
               {i.quantity > 1 ? ` × ${i.quantity}` : ''}
             </AppText>
           ))}
+          {offer.appliances.length ? (
+            <AppText tone="muted">{t('proAppliances.jobFor', { names: offer.appliances.map((a) => getLocalizedText(a, language)).join(', ') })}</AppText>
+          ) : null}
         </View>
 
         <View style={{ gap: spacing.sm }}>
@@ -821,7 +841,18 @@ function CurrentJob({
             </AppText>
           ))}
         </View>
-        {job.description ? (
+        {job.appliances.length ? (
+          <View style={{ gap: spacing.sm }}>
+            {job.appliances.map((a) => (
+              <View key={a.type} style={{ backgroundColor: colors.background, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
+                <AppText variant="bodyStrong">
+                  {[getLocalizedText(a.name, language), a.brand, a.ageYears != null ? t('appliances.years', { count: a.ageYears }) : null].filter(Boolean).join(' · ')}
+                </AppText>
+                <AppText tone="muted">“{a.problem}”</AppText>
+              </View>
+            ))}
+          </View>
+        ) : job.description ? (
           <View style={{ backgroundColor: colors.background, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
             <AppText tone="muted">“{job.description}”</AppText>
           </View>
