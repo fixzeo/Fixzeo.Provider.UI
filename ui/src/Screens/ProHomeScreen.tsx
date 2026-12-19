@@ -27,6 +27,7 @@ import { ProExtensionForm } from './ProExtensionForm';
 import { JobExtras } from './ProJobExtras';
 import { ProQuoteBuilder } from './ProQuoteBuilder';
 import { ProVerification } from './ProVerification';
+import { ProWorkshop } from './ProWorkshop';
 
 const ACTIVE_JOB_STATUSES: JobStatus[] = ['accepted', 'en_route', 'arrived', 'started'];
 type ActiveJobStatus = 'accepted' | 'en_route' | 'arrived' | 'started';
@@ -741,7 +742,9 @@ function CurrentJob({
   const partsBilled = ['approved', 'in_progress', 'completed'].includes(job.caseStatus) ? (job.quote?.partsTotalPaise ?? 0) : 0;
   const earning = job.estimatePaise != null ? splitLabour(Math.max(0, job.estimatePaise - partsBilled)).pro + partsBilled : null;
   const inspection = job.jobType === 'diagnose_and_fix';
-  const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved');
+  // An appliance out at a workshop is finished by handing it back, not by "work done".
+  const [workshopOpen, setWorkshopOpen] = useState(false);
+  const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved') && !workshopOpen;
   // The customer sees the expert on a map while they are on the way, while this screen is open.
   const sharing = useShareLocation(job.status === 'en_route', pro.pingLocation);
   const [returning, setReturning] = useState(false);
@@ -949,6 +952,16 @@ function CurrentJob({
               {t('pro.quote.approved', { total: formatRupees(job.quote.totalPaise) })}
             </AppText>
           </View>
+        ) : null}
+        {job.trade === 'appliances' && job.status === 'started' ? (
+          <ProWorkshop
+            job={job}
+            onLive={setWorkshopOpen}
+            onDelivered={() => {
+              onFinished(earning, job.jobId, job.estimatePaise ?? 0);
+              void onChanged();
+            }}
+          />
         ) : null}
         {canFinish && ask === 'done' ? (
           <ConfirmRow text={t('pro.workDoneConfirm')} yes={t('pro.workDoneYes')} busy={busy} onYes={() => void advance('work_done')} onNo={() => setAsk(null)} />
