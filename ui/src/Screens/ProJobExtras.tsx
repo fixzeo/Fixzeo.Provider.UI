@@ -5,6 +5,8 @@ import { formatRupees } from '@fixzeo/shared';
 import { AppText, Button, Divider, StatusPill, useTheme } from '@fixzeo/ui';
 import { MapPin, Phone, Plus } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
+
+import { JobMaterials } from './ProJobMaterials';
 import { Image, Linking, Pressable, StyleSheet, View } from 'react-native';
 
 /** City traffic on a two-wheeler: about 20 km/h, so one minute is about 333 m. */
@@ -22,6 +24,7 @@ export function JobExtras({ job, onChanged }: { job: ProJob; onChanged: () => Pr
       <Photos job={job} />
       {live ? <Bringing job={job} onChanged={onChanged} /> : null}
       {beforeArrival ? <NearbyShops job={job} /> : null}
+      <JobMaterials job={job} />
     </View>
   );
 }

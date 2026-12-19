@@ -18,10 +18,10 @@ const NEXT: Record<string, { to: Next; label: string; min: number; hint: string 
   repairing: { to: 'ready', label: 'workshop.proReady', min: 1, hint: 'workshop.proReadyHint' },
 };
 
-type Picked = PhotoFile | 'denied' | null;
+export type Picked = PhotoFile | 'denied' | null;
 
 /** The picker loads only when it is used. Camera on a phone, the file chooser on the web. */
-async function pick(source: 'camera' | 'library'): Promise<Picked> {
+export async function pick(source: 'camera' | 'library'): Promise<Picked> {
   const picker = await import('expo-image-picker');
   if (source === 'camera') {
     const permission = await picker.requestCameraPermissionsAsync();

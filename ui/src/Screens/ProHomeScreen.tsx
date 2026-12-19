@@ -11,7 +11,7 @@ import {
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees, MATCHING, splitLabour, type Trade } from '@fixzeo/shared';
 import { AppText, Button, Card, Divider, InfoRow, ProgressSteps, ProWaitingArt, StatusPill, TextField, Toggle, useTheme, type PillTone } from '@fixzeo/ui';
-import { Check, Clock, LogOut, MapPin, Navigation, UserRound, Users, Wallet, Wrench, X, Zap } from 'lucide-react-native';
+import { Check, Clock, LogOut, MapPin, Navigation, Store, UserRound, Users, Wallet, Wrench, X, Zap } from 'lucide-react-native';
 import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -22,6 +22,9 @@ import { LanguageButton } from '../Components/LanguageButton';
 import { ConfirmRow } from '../Components/ConfirmRow';
 import { PartnerJob, ProCrewScreen, RequestsForMe, TeamOnJob } from './ProCrewScreen';
 import { ProAppliancesScreen } from './ProAppliancesScreen';
+import { BusinessCard } from './ProBusinessCard';
+import { BellButton, NotificationsProvider, NotificationsScreen, totalOf, useNotifications } from './ProNotifications';
+import { ProShopScreen } from './ProShopScreen';
 import { CollectCashCard, ProEarningsScreen } from './ProEarningsScreen';
 import { ProExtensionForm } from './ProExtensionForm';
 import { JobExtras } from './ProJobExtras';
@@ -39,6 +42,15 @@ export function ProHomeScreen() {
   const { colors, spacing } = useTheme();
   const [profile, setProfile] = useState<ProProfile | null | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
+  // The shop owner's screens are open to anyone who signs in here, whether or not he is an expert.
+  const [showShop, setShowShop] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
+  // "Open appliance repair" on a workshop page returns home straight into the appliance screen.
+  const [startAppliances, setStartAppliances] = useState(false);
+  const openShop = () => {
+    setStartAppliances(false);
+    setShowShop(true);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -61,20 +73,47 @@ export function ProHomeScreen() {
   }, [pro]);
 
   let body: React.ReactNode;
-  if (profile === undefined && !error) body = <ActivityIndicator color={colors.primary} style={{ marginTop: spacing['3xl'] }} />;
+  if (showInbox) body = <NotificationsScreen onBack={() => setShowInbox(false)} />;
+  else if (showShop)
+    body = (
+      <ProShopScreen
+        onBack={() => setShowShop(false)}
+        canRepair={profile?.status === 'active'}
+        onAppliances={() => {
+          setStartAppliances(true);
+          setShowShop(false);
+        }}
+      />
+    );
+  else if (profile === undefined && !error) body = <ActivityIndicator color={colors.primary} style={{ marginTop: spacing['3xl'] }} />;
   else if (error) body = <ErrorBlock error={error} onRetry={load} />;
-  else if (!profile) body = <ApplyView onDone={load} />;
+  else if (!profile) body = <ApplyView onDone={load} onShop={openShop} />;
   else if (profile.status === 'applied' || profile.status === 'verifying' || profile.status === 'training')
-    body = <ProVerification header={<HeaderActions />} />;
-  else if (profile.status !== 'active') body = <ReviewView status={profile.status} />;
-  else body = <ActiveView profile={profile} onChange={setProfile} />;
+    body = <WithBusiness onShop={openShop}><ProVerification header={<HeaderActions />} /></WithBusiness>;
+  else if (profile.status !== 'active') body = <WithBusiness onShop={openShop}><ReviewView status={profile.status} /></WithBusiness>;
+  else body = <ActiveView profile={profile} onChange={setProfile} onShop={openShop} startAppliances={startAppliances} />;
 
   // An active pro's home has a navy header, so the status bar area matches it.
-  const navyTop = !!profile && profile.status === 'active';
+  const navyTop = !showInbox && !showShop && !!profile && profile.status === 'active';
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.root, { backgroundColor: navyTop ? colors.night : colors.background }]}>
-      {body}
-    </SafeAreaView>
+    <NotificationsProvider openInbox={() => setShowInbox(true)}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.root, { backgroundColor: navyTop ? colors.night : colors.background }]}>
+        {body}
+      </SafeAreaView>
+    </NotificationsProvider>
+  );
+}
+
+/** A personal profile that is still being reviewed (or was not approved) can still add a business to the account. */
+function WithBusiness({ onShop, children }: { onShop: () => void; children: React.ReactNode }) {
+  const { colors, spacing } = useTheme();
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>{children}</View>
+      <View style={{ padding: spacing.lg, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
+        <BusinessCard onPress={onShop} />
+      </View>
+    </View>
   );
 }
 
@@ -121,6 +160,7 @@ function HeaderActions({ onDark = false }: { onDark?: boolean }) {
   }
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
+      <BellButton onDark={onDark} />
       <LanguageButton onDark={onDark} />
       <Pressable accessibilityRole="button" accessibilityLabel={t('home.signOut')} onPress={() => setAsking(true)} hitSlop={10} style={{ padding: 6 }}>
         <LogOut color={fg} size={22} />
@@ -132,7 +172,7 @@ function HeaderActions({ onDark = false }: { onDark?: boolean }) {
 // ---------------------------------------------------------------------------
 // Not a pro yet: choose trades and apply
 // ---------------------------------------------------------------------------
-function ApplyView({ onDone }: { onDone: () => void }) {
+function ApplyView({ onDone, onShop }: { onDone: () => void; onShop: () => void }) {
   const pro = useProClient();
   const { account } = useAuth();
   const { t } = useTranslation();
@@ -222,6 +262,7 @@ function ApplyView({ onDone }: { onDone: () => void }) {
           {trades.length ? t('pro.applyNext') : t('pro.applyPick')}
         </AppText>
         <Button variant="warm" size="large" label={t('pro.applyCta')} disabled={!trades.length} loading={busy} onPress={apply} />
+        <Button variant="ghost" label={t('proShop.ownMine')} onPress={onShop} />
       </View>
     </View>
   );
@@ -276,7 +317,17 @@ function ReviewView({ status }: { status: ProStatus }) {
 // ---------------------------------------------------------------------------
 // Active pro: online toggle, live alerts, current job. The screen turns dark while online.
 // ---------------------------------------------------------------------------
-function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: ProProfile) => void }) {
+function ActiveView({
+  profile,
+  onChange,
+  onShop,
+  startAppliances,
+}: {
+  profile: ProProfile;
+  onChange: (p: ProProfile) => void;
+  onShop: () => void;
+  startAppliances: boolean;
+}) {
   const pro = useProClient();
   const { account } = useAuth();
   const { t } = useTranslation();
@@ -287,7 +338,10 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
   const [jobs, setJobs] = useState<ProJob[] | null>(null);
   const [showCrew, setShowCrew] = useState(false);
   const [showEarnings, setShowEarnings] = useState(false);
-  const [showAppliances, setShowAppliances] = useState(false);
+  const [showAppliances, setShowAppliances] = useState(startAppliances);
+  // Material requests waiting for a shop to answer, and repairs under way at a workshop: a dot on the business button.
+  const { counts } = useNotifications();
+  const pendingBusiness = totalOf(counts.shopOrders) + totalOf(counts.shopRepairs);
   // Right after "Work done": the cash to take from the customer.
   const [collect, setCollect] = useState<{ jobId: string; totalPaise: number } | null>(null);
   const [crew, setCrew] = useState<MyCrew | null>(null);
@@ -419,6 +473,15 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={t('proShop.entry')}
+              onPress={onShop}
+              style={({ pressed }) => [styles.roundButton, { backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)' }]}
+            >
+              <Store color={colors.onInk} size={20} />
+              {pendingBusiness > 0 ? <View style={[styles.badge, { backgroundColor: colors.warm, borderColor: colors.night }]} /> : null}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={teamInvite ? t('pro.crew.inviteBanner', { crew: teamInvite }) : t('pro.crew.open')}
               onPress={() => setShowCrew(true)}
               style={({ pressed }) => [styles.roundButton, { backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)' }]}
@@ -498,6 +561,7 @@ function ActiveView({ profile, onChange }: { profile: ProProfile; onChange: (p: 
               </Pressable>
             </View>
           ) : null}
+          <BusinessCard onPress={onShop} />
           {collect ? (
             <CollectCashCard
               jobId={collect.jobId}
