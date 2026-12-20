@@ -1,10 +1,10 @@
-import { useProClient, usePolling, type PaymentReceipt, type ProEarnings } from '@fixzeo/api-client';
+import { useProClient, usePolling, type JobBill, type PaymentReceipt, type ProEarnings } from '@fixzeo/api-client';
 import { getBookingErrorMessageKey } from '@fixzeo/app-shell';
 import { useTranslation } from '@fixzeo/i18n';
 import { formatRupees } from '@fixzeo/shared';
 import { AppText, Button, Card, Divider, StatusPill, useTheme } from '@fixzeo/ui';
 import { ArrowLeft, Star } from 'lucide-react-native';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
@@ -29,6 +29,20 @@ export function CollectCashCard({
   const { spacing } = useTheme();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the server will record, not a sum worked out here: labour, priority fee and the materials actually used.
+  const [bill, setBill] = useState<JobBill | null>(null);
+  useEffect(() => {
+    let live = true;
+    pro.jobBill(jobId).then(
+      (b) => live && setBill(b),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [pro, jobId]);
+  const amount = bill && bill.status === 'due' ? bill.totalPaise : totalPaise;
+  const materialsOpen = (bill?.openMaterials ?? 0) > 0;
 
   async function received() {
     setBusy(true);
@@ -44,8 +58,23 @@ export function CollectCashCard({
   return (
     <Card>
       <AppText variant="title" accessibilityRole="header">
-        {t('pro.cash.title', { amount: formatRupees(totalPaise) })}
+        {t('pro.cash.title', { amount: formatRupees(amount) })}
       </AppText>
+      {bill && bill.status === 'due' && (bill.materialsPaise > 0 || bill.priorityPaise > 0) ? (
+        <AppText variant="caption" tone="muted">
+          {t('pro.cash.breakdown', { labour: formatRupees(bill.labourPaise + bill.partsPaise), priority: formatRupees(bill.priorityPaise), materials: formatRupees(bill.materialsPaise) })}
+        </AppText>
+      ) : null}
+      {bill && bill.materialsPaise > 0 ? (
+        <AppText variant="caption" tone="muted">
+          {t('pro.cash.materials', { amount: formatRupees(bill.materialsPaise) })}
+        </AppText>
+      ) : null}
+      {materialsOpen ? (
+        <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
+          {t('pro.cash.open')}
+        </AppText>
+      ) : null}
       <AppText tone="muted">{t('pro.cash.body')}</AppText>
       {error ? (
         <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
@@ -53,7 +82,7 @@ export function CollectCashCard({
         </AppText>
       ) : null}
       <View style={{ gap: spacing.sm }}>
-        <Button size="large" label={t('pro.cash.done')} loading={busy} onPress={() => void received()} />
+        <Button size="large" label={t('pro.cash.done')} loading={busy} disabled={materialsOpen} onPress={() => void received()} />
         <Button variant="ghost" label={t('pro.cash.later')} disabled={busy} onPress={onLater} />
       </View>
     </Card>
@@ -206,6 +235,11 @@ export function ProEarningsScreen({ onBack }: { onBack: () => void }) {
                   {r.partsPaise > 0 ? (
                     <AppText variant="caption" tone="muted">
                       {t('pro.earn.withParts', { amount: formatRupees(r.partsPaise) })}
+                    </AppText>
+                  ) : null}
+                  {r.materialsPaise > 0 ? (
+                    <AppText variant="caption" tone="muted">
+                      {t('pro.earn.withMaterials', { amount: formatRupees(r.materialsPaise) })}
                     </AppText>
                   ) : null}
                 </View>

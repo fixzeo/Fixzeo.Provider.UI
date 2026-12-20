@@ -818,6 +818,8 @@ function CurrentJob({
   // What the customer pays in cash: the bill plus the priority fee they added.
   const billTotal = job.estimatePaise != null ? job.estimatePaise + job.priorityPaise : 0;
   const inspection = job.jobType === 'diagnose_and_fix';
+  // A Direct Service is one visit at a fixed price: there is no "another day" for it, whatever the reason.
+  const canExtend = job.jobType !== 'quick_fix' && job.extension?.status !== 'pending';
   // An appliance out at a workshop is finished by handing it back, not by "work done".
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved') && !workshopOpen;
@@ -1057,9 +1059,9 @@ function CurrentJob({
             {t('pro.extend.declined')}
           </AppText>
         ) : null}
-        {canFinish && (job.extension?.status !== 'pending' || (inspection && job.caseStatus === 'approved')) ? (
+        {canFinish && (canExtend || (inspection && job.caseStatus === 'approved')) ? (
           <View style={{ gap: spacing.sm }}>
-            {job.extension?.status !== 'pending' ? <Button variant="secondary" label={t('pro.extend.open')} onPress={() => setExtending(true)} /> : null}
+            {canExtend ? <Button variant="secondary" label={t('pro.extend.open')} onPress={() => setExtending(true)} /> : null}
             {inspection && job.caseStatus === 'approved' ? <Button variant="secondary" label={t('pro.quote.edit')} onPress={() => setQuoting(true)} /> : null}
           </View>
         ) : null}

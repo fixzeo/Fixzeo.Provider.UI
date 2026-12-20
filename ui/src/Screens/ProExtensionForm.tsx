@@ -19,10 +19,8 @@ export function ProExtensionForm({ job, onSent, onBack }: { job: ProJob; onSent:
   const { t } = useTranslation();
   const { spacing } = useTheme();
   const days = useMemo(() => getBookableSlotDays().filter((d) => d.offset <= DAYS_AHEAD), []);
-  // A fixed-price quick fix may ask for one more day only to wait for a part (the server checks the same).
-  const quickFix = job.jobType === 'quick_fix';
-  const reasons = quickFix ? EXTENSION_REASONS.filter((r) => r === 'waiting_for_material') : EXTENSION_REASONS;
-  const [reason, setReason] = useState<ExtensionReason | null>(quickFix ? 'waiting_for_material' : null);
+  // Inspection jobs only: a Direct Service has no extra day (the app does not offer it and the server refuses it).
+  const [reason, setReason] = useState<ExtensionReason | null>(null);
   const [done, setDone] = useState('');
   const [left, setLeft] = useState(job.handover?.left ?? '');
   const [date, setDate] = useState(() => (days.find((d) => d.offset >= 1) ?? days[0])?.date ?? '');
@@ -63,7 +61,6 @@ export function ProExtensionForm({ job, onSent, onBack }: { job: ProJob; onSent:
           {t('pro.extend.title')}
         </AppText>
         <AppText tone="muted">{t('pro.extend.body')}</AppText>
-        {quickFix ? <AppText tone="muted">{t('pro.extend.quickFixHint')}</AppText> : null}
       </View>
 
       <View style={{ gap: spacing.sm }}>
@@ -71,7 +68,7 @@ export function ProExtensionForm({ job, onSent, onBack }: { job: ProJob; onSent:
           {t('pro.extend.reason')}
         </AppText>
         <View style={styles.wrap} accessibilityRole="radiogroup">
-          {reasons.map((r) => (
+          {EXTENSION_REASONS.map((r) => (
             <View key={r} style={{ marginRight: spacing.sm, marginBottom: spacing.sm }}>
               <Chip label={t(`extension.reasons.${r}`)} selected={reason === r} onPress={() => setReason(r)} />
             </View>

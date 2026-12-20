@@ -19,11 +19,14 @@ const M_PER_MIN = 333;
 export function JobExtras({ job, onChanged }: { job: ProJob; onChanged: () => Promise<void> }) {
   const live = ['accepted', 'en_route', 'arrived', 'started'].includes(job.status);
   const beforeArrival = job.status === 'accepted' || job.status === 'en_route';
+  // A Direct Service has one material flow (JobMaterials): suggested from the service, confirmed by the expert after
+  // looking at the problem, approved by the customer. "Bringing" and "Nearby shops" belong to inspection jobs only.
+  const inspection = job.jobType !== 'quick_fix';
   return (
     <View style={{ gap: 12 }}>
       <Photos job={job} />
-      {live ? <Bringing job={job} onChanged={onChanged} /> : null}
-      {beforeArrival ? <NearbyShops job={job} /> : null}
+      {live && inspection ? <Bringing job={job} onChanged={onChanged} /> : null}
+      {beforeArrival && inspection ? <NearbyShops job={job} /> : null}
       <JobMaterials job={job} />
     </View>
   );

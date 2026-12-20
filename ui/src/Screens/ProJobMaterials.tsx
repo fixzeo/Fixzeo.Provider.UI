@@ -2,6 +2,7 @@ import {
   useProClient,
   usePolling,
   type CaseMaterials,
+  type MaterialFulfilment,
   type MaterialItem,
   type MaterialShopOption,
   type PartOption,
@@ -46,7 +47,12 @@ export function JobMaterials({ job }: { job: ProJob }) {
   const [shops, setShops] = useState<MaterialShopOption[] | null>(null);
   // Shops this expert belongs to: marked in the list, because the server only allows them when no other shop can supply.
   const [ownIds, setOwnIds] = useState<string[]>([]);
-  const [sort, setSort] = useState<'nearest' | 'cheapest'>('nearest');
+  // A Direct Service has one flow: shops around the customer's address, ranked by price, distance and stock, and the
+  // customer approves before anything is ordered. Inspection jobs keep ordering straight from a shop.
+  const direct = job.jobType === 'quick_fix';
+  const [sort, setSort] = useState<'best' | 'nearest' | 'cheapest'>(direct ? 'best' : 'nearest');
+  const [fulfilment, setFulfilment] = useState<MaterialFulfilment>('pickup');
+  const [sugQty, setSugQty] = useState<Record<string, number>>({});
   const [withClosed, setWithClosed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [suggested, setSuggested] = useState<SuggestedMaterial[]>([]);
@@ -91,7 +97,7 @@ export function JobMaterials({ job }: { job: ProJob }) {
     }
   }
 
-  async function openShops(by: 'nearest' | 'cheapest' = sort, closed: boolean = withClosed) {
+  async function openShops(by: 'best' | 'nearest' | 'cheapest' = sort, closed: boolean = withClosed) {
     setSort(by);
     setWithClosed(closed);
     setError(null);
@@ -112,6 +118,7 @@ export function JobMaterials({ job }: { job: ProJob }) {
           items: waiting.map((i) => ({ partId: i.partId, qty: i.qtyNeeded })),
           sort: by,
           includeClosed: closed,
+          caseId: direct ? job.caseId : undefined,
         }),
       );
     } catch (e) {
@@ -192,7 +199,17 @@ export function JobMaterials({ job }: { job: ProJob }) {
       {mode === 'shops' ? (
         <View style={{ gap: spacing.sm }}>
           <AppText variant="bodyStrong">{say('proMaterials.shopsTitle')}</AppText>
+          {direct ? (
+            <AppText variant="caption" tone="muted">
+              {say('proMaterials.nearCustomer')}
+            </AppText>
+          ) : null}
           <View style={[styles.row, { gap: spacing.sm }]}>
+            {direct ? (
+              <View style={{ flex: 1 }}>
+                <Button variant={sort === 'best' ? 'primary' : 'secondary'} label={say('proMaterials.sortBest')} onPress={() => void openShops('best')} />
+              </View>
+            ) : null}
             <View style={{ flex: 1 }}>
               <Button variant={sort === 'nearest' ? 'primary' : 'secondary'} label={say('proMaterials.sortNearest')} onPress={() => void openShops('nearest')} />
             </View>
@@ -209,6 +226,7 @@ export function JobMaterials({ job }: { job: ProJob }) {
                 <AppText variant="bodyStrong" style={{ flex: 1 }}>
                   {s.name}
                 </AppText>
+                {s.recommended ? <StatusPill tone="success" label={say('proMaterials.recommendedBadge')} /> : null}
                 {ownIds.includes(s.shopId) ? <StatusPill tone="warning" label={say('proMaterials.ownShopBadge')} /> : null}
                 <StatusPill
                   tone={s.openNow ? 'success' : 'neutral'}
@@ -232,7 +250,10 @@ export function JobMaterials({ job }: { job: ProJob }) {
               <View style={[styles.row, { gap: spacing.xs }]}>
                 <MapPin color={colors.textMuted} size={14} />
                 <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
-                  {s.address} · {say('proMaterials.away', { km: (s.distanceM / 1000).toFixed(1) })}
+                  {s.address} ·{' '}
+                  {direct
+                    ? `${say('proMaterials.fromHome', { km: (s.distanceM / 1000).toFixed(1) })}${s.distanceProM != null ? ` · ${say('proMaterials.fromYou', { km: (s.distanceProM / 1000).toFixed(1) })}` : ''}`
+                    : say('proMaterials.away', { km: (s.distanceM / 1000).toFixed(1) })}
                   {s.delivers ? ` · ${say('proMaterials.delivers')}` : ''}
                 </AppText>
               </View>
@@ -245,19 +266,31 @@ export function JobMaterials({ job }: { job: ProJob }) {
                 {s.allCovered ? say('proMaterials.coversAll') : say('proMaterials.coversSome', { count: s.covered, total: s.lines.length })} ·{' '}
                 {say('proMaterials.total', { amount: formatRupees(s.totalPaise) })}
               </AppText>
+              {direct && s.fulfilmentOptions.includes('delivery') ? (
+                <View style={[styles.row, { gap: spacing.sm }]}>
+                  <Chip label={say('proMaterials.pickup')} on={fulfilment === 'pickup'} onPress={() => setFulfilment('pickup')} />
+                  <Chip label={say('proMaterials.delivery')} on={fulfilment === 'delivery'} onPress={() => setFulfilment('delivery')} />
+                </View>
+              ) : null}
+              {direct ? (
+                <AppText variant="caption" tone="muted">
+                  {say('proMaterials.proposeHint')}
+                </AppText>
+              ) : null}
               <View style={[styles.row, { gap: spacing.sm }]}>
                 <View style={{ flex: 1 }}>
                   <Button
                     disabled={s.openNow === false}
-                    label={say('proMaterials.orderHere')}
+                    label={say(direct ? 'proMaterials.propose' : 'proMaterials.orderHere')}
                     loading={busy === s.shopId}
                     onPress={() =>
                       void act(s.shopId, async () => {
-                        await pro.chooseMaterialShop(
-                          data!.requestId,
-                          s.shopId,
-                          itemsFor(s).map((i) => i.id),
-                        );
+                        const ids = itemsFor(s).map((i) => i.id);
+                        if (direct) {
+                          await pro.proposeMaterialShop(data!.requestId, s.shopId, ids, s.fulfilmentOptions.includes(fulfilment) ? fulfilment : 'pickup');
+                        } else {
+                          await pro.chooseMaterialShop(data!.requestId, s.shopId, ids);
+                        }
                         setMode('list');
                       })
                     }
@@ -285,17 +318,30 @@ export function JobMaterials({ job }: { job: ProJob }) {
           {live && suggested.length > 0 ? (
             <View style={{ gap: spacing.xs, backgroundColor: colors.background, borderRadius: radius.md, padding: spacing.md }}>
               <AppText variant="bodyStrong">{say('proMaterials.suggestedTitle')}</AppText>
-              {suggested.map((m) => (
-                <AppText key={m.partId} tone="muted">
-                  {getLocalizedText({ en: m.nameEn, hi: m.nameHi }, language)} × {m.qty}
+              {direct ? (
+                <AppText variant="caption" tone="muted">
+                  {say('proMaterials.suggestedHint')}
                 </AppText>
-              ))}
+              ) : null}
+              {suggested.map((m) => {
+                const label = getLocalizedText({ en: m.nameEn, hi: m.nameHi }, language);
+                return direct ? (
+                  <View key={m.partId} style={[styles.row, { gap: spacing.md }]}>
+                    <AppText style={{ flex: 1 }}>{label}</AppText>
+                    <QuantityStepper quantity={sugQty[m.partId] ?? m.qty} name={label} onChange={(v) => setSugQty({ ...sugQty, [m.partId]: v })} />
+                  </View>
+                ) : (
+                  <AppText key={m.partId} tone="muted">
+                    {label} × {m.qty}
+                  </AppText>
+                );
+              })}
               <Button
                 label={say('proMaterials.suggestedAdd')}
                 loading={busy === 'suggested'}
                 onPress={() =>
                   void act('suggested', async () => {
-                    await pro.requestMaterials(job.jobId, suggested.map((m) => ({ partId: m.partId, qty: m.qty })));
+                    await pro.requestMaterials(job.jobId, suggested.map((m) => ({ partId: m.partId, qty: direct ? (sugQty[m.partId] ?? m.qty) : m.qty })));
                   })
                 }
               />
@@ -345,7 +391,13 @@ function ItemCard({ item, busy, act }: { item: MaterialItem; busy: string | null
           {item.respondBy ? ` · ${say('proMaterials.respondBy', { time: new Date(item.respondBy).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}` : ''}
         </AppText>
       ) : null}
-      {item.status === 'requested' && item.shopDeclined ? (
+      {item.status === 'requested' && item.proposalPending ? (
+        <AppText variant="caption" tone="muted">
+          {say('proMaterials.proposedWait', { shop: item.proposedShopName ?? '' })}
+          {item.proposedTotalPaise != null ? ` · ${formatRupees(item.proposedTotalPaise)}` : ''}
+        </AppText>
+      ) : null}
+      {item.status === 'requested' && item.shopDeclined && !item.proposalPending ? (
         <AppText variant="caption" tone="danger">
           {say('proMaterials.shopDeclined')}
         </AppText>
