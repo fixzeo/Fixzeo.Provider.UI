@@ -70,6 +70,11 @@ export function CollectCashCard({
           {t('pro.cash.materials', { amount: formatRupees(bill.materialsPaise) })}
         </AppText>
       ) : null}
+      {bill && bill.localMaterialsPaise > 0 ? (
+        <AppText variant="caption" tone="muted">
+          {t('pro.cash.localMaterials', { amount: formatRupees(bill.localMaterialsPaise) })}
+        </AppText>
+      ) : null}
       {materialsOpen ? (
         <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
           {t('pro.cash.open')}

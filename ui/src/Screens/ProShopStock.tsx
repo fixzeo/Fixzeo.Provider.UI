@@ -3,16 +3,26 @@ import {
   useProClient,
   type MaterialUnit,
   type MyShop,
+  type PhotoFile,
   type ShopCatalogueItem,
   type ShopPartProposal,
+  type ShopProduct,
   type ShopStockHistory,
 } from '@fixzeo/api-client';
 import { getBookingErrorMessageKey, getLocalizedText } from '@fixzeo/app-shell';
 import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { AppText, Button, Card, StatusPill, TextField, Toggle, useTheme, type PillTone } from '@fixzeo/ui';
-import { Check } from 'lucide-react-native';
+import { formatRupees, rupeesToPaise } from '@fixzeo/shared';
+import { Camera, Check, Images, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+
+import { pick } from './ProWorkshop';
+
+export interface SpecRow {
+  name: string;
+  value: string;
+}
 
 type Say = (key: string, options?: Record<string, unknown>) => string;
 
@@ -45,12 +55,63 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
   );
 }
 
-function rupees(paise: number): string {
-  const value = paise / 100;
-  return `₹${Number.isInteger(value) ? value : value.toFixed(2)}`;
+/** The filled name/value rows as the specifications object the server takes. */
+export function specsFromRows(rows: SpecRow[]): Record<string, string> {
+  return Object.fromEntries(rows.filter((r) => r.name.trim() && r.value.trim()).map((r) => [r.name.trim(), r.value.trim()]));
 }
 
-/** A shop's price and stock for the platform catalogue, plus requests to add a material. */
+export function SpecsEditor({ rows, onChange }: { rows: SpecRow[]; onChange: (next: SpecRow[]) => void }) {
+  const { t } = useTranslation();
+  const say = t as unknown as Say;
+  const { colors, spacing } = useTheme();
+  return (
+    <View style={{ gap: spacing.sm }}>
+      {rows.map((r, i) => (
+        <View key={i} style={[styles.row, { gap: spacing.sm }]}>
+          <View style={{ flex: 1 }}>
+            <TextField label={say('proMaterials.specName')} value={r.name} maxLength={40} onChangeText={(v) => onChange(rows.map((x, k) => (k === i ? { ...x, name: v } : x)))} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TextField label={say('proMaterials.specValue')} value={r.value} maxLength={60} onChangeText={(v) => onChange(rows.map((x, k) => (k === i ? { ...x, value: v } : x)))} />
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={say('common.close')} hitSlop={8} onPress={() => onChange(rows.filter((_, k) => k !== i))}>
+            <X color={colors.textMuted} size={18} />
+          </Pressable>
+        </View>
+      ))}
+      {rows.length < 10 ? <Button variant="secondary" label={say('proMaterials.addSpec')} onPress={() => onChange([...rows, { name: '', value: '' }])} /> : null}
+    </View>
+  );
+}
+
+function ProductHistory({ history }: { history: ShopStockHistory }) {
+  const { t } = useTranslation();
+  const say = t as unknown as Say;
+  const { colors, spacing } = useTheme();
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <AppText variant="label">{say('proShop.historyPrices')}</AppText>
+      {history.prices.length === 0 ? <AppText variant="caption" tone="muted">{say('proShop.historyEmpty')}</AppText> : null}
+      {history.prices.map((p, i) => (
+        <AppText key={`p${i}`} variant="caption" tone="muted">
+          {new Date(p.at).toLocaleDateString()} · {p.oldPricePaise != null ? `${formatRupees(p.oldPricePaise)} → ` : ''}
+          {formatRupees(p.newPricePaise)}
+        </AppText>
+      ))}
+      <AppText variant="label" style={{ color: colors.text }}>
+        {say('proShop.historyMoves')}
+      </AppText>
+      {history.moves.map((m, i) => (
+        <AppText key={`m${i}`} variant="caption" tone="muted">
+          {new Date(m.at).toLocaleDateString()} · {say(`proShop.moveKinds.${m.kind}`)} {m.stockDelta > 0 ? '+' : ''}
+          {m.stockDelta || m.reservedDelta} → {m.stockAfter}
+        </AppText>
+      ))}
+    </View>
+  );
+}
+
+/** A shop's own products (brand, model, specifications, photos, price, stock) under the platform's material types. */
 export function ShopStock({ shop }: { shop: MyShop }) {
   const pro = useProClient();
   const { t } = useTranslation();
@@ -59,13 +120,13 @@ export function ShopStock({ shop }: { shop: MyShop }) {
   const { spacing } = useTheme();
   const live = shop.status === 'active';
   const [query, setQuery] = useState('');
-  const [items, setItems] = useState<ShopCatalogueItem[] | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [items, setItems] = useState<ShopProduct[] | null>(null);
+  const [editing, setEditing] = useState<ShopProduct | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      setItems(await pro.shopCatalogue(shop.id, query.trim() || undefined));
+      setItems(await pro.shopProducts(shop.id, query.trim() || undefined));
       setError(null);
     } catch (e) {
       setError(say(getBookingErrorMessageKey(e)));
@@ -78,15 +139,32 @@ export function ShopStock({ shop }: { shop: MyShop }) {
     return () => clearTimeout(timer);
   }, [load]);
 
+  if (editing) {
+    return (
+      <ProductForm
+        shop={shop}
+        product={editing === 'new' ? null : editing}
+        onDone={async () => {
+          setEditing(null);
+          await load();
+        }}
+      />
+    );
+  }
+
+  // Sorted by material type so each type's products sit together.
+  const sorted = [...(items ?? [])].sort((a, b) => a.partNameEn.localeCompare(b.partNameEn) || a.name.localeCompare(b.name));
+
   return (
     <View style={{ gap: spacing.lg }}>
       <View style={{ gap: spacing.xs }}>
         <AppText variant="heading" accessibilityRole="header">
-          {say('proShop.stockTitle')}
+          {say('proMaterials.shop.productsTitle')}
         </AppText>
         <AppText tone="muted">{live ? say('proShop.stockBody') : say('proShop.stockNotLive')}</AppText>
       </View>
-      <TextField label={say('proShop.stockSearch')} value={query} onChangeText={setQuery} />
+      <Button label={say('proMaterials.shop.productAdd')} disabled={!live} onPress={() => setEditing('new')} />
+      <TextField label={say('proMaterials.shop.productSearch')} value={query} onChangeText={setQuery} />
       {error ? (
         <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
           {error}
@@ -94,159 +172,248 @@ export function ShopStock({ shop }: { shop: MyShop }) {
       ) : null}
       {!items ? (
         <ActivityIndicator />
-      ) : items.length === 0 ? (
-        <AppText tone="muted">{say('proShop.stockNoParts')}</AppText>
+      ) : sorted.length === 0 ? (
+        <AppText tone="muted">{say('proMaterials.shop.productNone')}</AppText>
       ) : (
-        items.map((p) => (
-          <StockRow
-            key={p.partId}
-            shopId={shop.id}
-            item={p}
-            live={live}
-            name={getLocalizedText({ en: p.nameEn, hi: p.nameHi }, language)}
-            open={openId === p.partId}
-            onToggle={() => setOpenId(openId === p.partId ? null : p.partId)}
-            onChanged={load}
-          />
-        ))
+        sorted.map((p, i) => {
+          const type = getLocalizedText({ en: p.partNameEn, hi: p.partNameHi }, language);
+          const specs = Object.entries(p.specs).map(([k, v]) => `${k}: ${v}`).join(', ');
+          return (
+            <View key={p.id} style={{ gap: spacing.xs }}>
+              {i === 0 || sorted[i - 1].partId !== p.partId ? (
+                <AppText variant="label" tone="muted">
+                  {type}
+                </AppText>
+              ) : null}
+              <Card>
+                <Pressable accessibilityRole="button" onPress={() => setEditing(p)} style={[styles.row, { gap: spacing.md }]}>
+                  {p.photoPaths[0] ? <Image source={{ uri: pro.productPhotoUrl(p.photoPaths[0]) }} style={styles.thumb} accessibilityIgnoresInvertColors /> : null}
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="bodyStrong">{p.name}</AppText>
+                    {p.brand || p.model ? (
+                      <AppText variant="caption" tone="muted">
+                        {[p.brand, p.model].filter(Boolean).join(' · ')}
+                      </AppText>
+                    ) : null}
+                    {specs ? (
+                      <AppText variant="caption" tone="muted">
+                        {specs}
+                      </AppText>
+                    ) : null}
+                    <AppText variant="caption" tone="muted">
+                      {formatRupees(p.pricePaise)} · {p.stockQty} {say(`proShop.units.${p.unit}`)}
+                      {p.reservedQty > 0 ? ` · ${say('proMaterials.shop.productReserved', { qty: p.reservedQty })}` : ''}
+                    </AppText>
+                    {p.hiddenByStaff ? (
+                      <AppText variant="caption" tone="danger">
+                        {say('proMaterials.shop.productHidden')}
+                      </AppText>
+                    ) : null}
+                  </View>
+                  <StatusPill tone={p.isAvailable && !p.hiddenByStaff ? 'success' : 'neutral'} label={p.isAvailable ? say('proMaterials.shop.productAvailable') : '—'} />
+                </Pressable>
+              </Card>
+            </View>
+          );
+        })
       )}
       <ProposePart shop={shop} />
     </View>
   );
 }
 
-function StockRow({
-  shopId,
-  item,
-  live,
-  name,
-  open,
-  onToggle,
-  onChanged,
-}: {
-  shopId: string;
-  item: ShopCatalogueItem;
-  live: boolean;
-  name: string;
-  open: boolean;
-  onToggle: () => void;
-  onChanged: () => Promise<void>;
-}) {
+function ProductForm({ shop, product, onDone }: { shop: MyShop; product: ShopProduct | null; onDone: () => Promise<void> }) {
   const pro = useProClient();
   const { t } = useTranslation();
   const say = t as unknown as Say;
-  const { colors, spacing } = useTheme();
-  const [price, setPrice] = useState(item.pricePaise != null ? String(item.pricePaise / 100) : '');
-  const [qty, setQty] = useState(item.stockQty != null ? String(item.stockQty) : '');
-  const [brand, setBrand] = useState(item.brand ?? '');
-  const [available, setAvailable] = useState(item.isAvailable ?? true);
+  const { language } = useLanguage();
+  const { colors, spacing, radius } = useTheme();
+  const locked = product?.hiddenByStaff ?? false;
+  const [parts, setParts] = useState<ShopCatalogueItem[] | null>(null);
+  const [partId, setPartId] = useState(product?.partId ?? '');
+  const [typeQuery, setTypeQuery] = useState('');
+  const [name, setName] = useState(product?.name ?? '');
+  const [brand, setBrand] = useState(product?.brand ?? '');
+  const [model, setModel] = useState(product?.model ?? '');
+  const [specs, setSpecs] = useState<SpecRow[]>(Object.entries(product?.specs ?? {}).map(([k, v]) => ({ name: k, value: v })));
+  const [description, setDescription] = useState(product?.description ?? '');
+  const [price, setPrice] = useState(product ? String(product.pricePaise / 100) : '');
+  const [qty, setQty] = useState(product ? String(product.stockQty) : '');
+  const [available, setAvailable] = useState(product?.isAvailable ?? true);
+  const [keep, setKeep] = useState<string[]>(product?.photoPaths ?? []);
+  const [added, setAdded] = useState<PhotoFile[]>([]);
+  const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<ShopStockHistory | null>(null);
 
-  const paise = Math.round(Number(price) * 100);
-  const quantity = Number(qty);
-  const ok = live && price !== '' && qty !== '' && Number.isFinite(paise) && paise >= 1 && Number.isFinite(quantity) && quantity >= 0;
+  useEffect(() => {
+    pro.shopCatalogue(shop.id).then(setParts, (e) => setError(say(getBookingErrorMessageKey(e))));
+  }, [pro, shop.id, say]);
 
-  async function act(action: () => Promise<void>) {
+  const partName = (p: ShopCatalogueItem) => getLocalizedText({ en: p.nameEn, hi: p.nameHi }, language);
+  const chosen = (parts ?? []).find((p) => p.partId === partId) ?? null;
+  const shown = (parts ?? []).filter((p) => p.partId !== partId && partName(p).toLowerCase().includes(typeQuery.trim().toLowerCase())).slice(0, 12);
+  const paise = rupeesToPaise(Number(price));
+  const quantity = Number(qty);
+  const ok = !locked && partId !== '' && name.trim().length > 0 && price !== '' && Number.isFinite(paise) && paise >= 1 && qty !== '' && Number.isFinite(quantity) && quantity >= 0;
+  const photoCount = keep.length + added.length;
+
+  async function addPhoto(source: 'camera' | 'library') {
+    setDenied(false);
+    const result = await pick(source);
+    if (result === 'denied') return setDenied(true);
+    if (result) setAdded([...added, result].slice(0, 4 - keep.length));
+  }
+
+  async function save() {
     setBusy(true);
     setError(null);
     try {
-      await action();
-      await onChanged();
+      const id = await pro.saveShopProduct(shop.id, {
+        id: product?.id,
+        partId,
+        name: name.trim(),
+        brand: brand.trim() || undefined,
+        model: model.trim() || undefined,
+        specs: specsFromRows(specs),
+        description: description.trim() || undefined,
+        pricePaise: paise,
+        stockQty: quantity,
+        available,
+      });
+      const photosChanged = added.length > 0 || keep.length !== (product?.photoPaths.length ?? 0);
+      if (photosChanged) await pro.setShopProductPhotos(shop.id, id, keep, added);
+      await onDone();
     } catch (e) {
       setError(say(getBookingErrorMessageKey(e)));
-    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!product) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await pro.removeShopProduct(shop.id, product.id);
+      await onDone();
+    } catch (e) {
+      setError(say(getBookingErrorMessageKey(e)));
       setBusy(false);
     }
   }
 
   return (
-    <Card>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={onToggle}>
-        <View style={[styles.rowBetween, { gap: spacing.md }]}>
-          <View style={{ flex: 1 }}>
-            <AppText variant="bodyStrong">{name}</AppText>
-            <AppText variant="caption" tone="muted">
-              {item.stocked
-                ? `${rupees(item.pricePaise ?? 0)} · ${item.stockQty} ${say(`proShop.units.${item.unit}`)}${item.isAvailable ? '' : ' · —'}`
-                : say('proShop.stockNone')}
-            </AppText>
+    <View style={{ gap: spacing.md }}>
+      <AppText variant="heading" accessibilityRole="header">
+        {product ? say('proMaterials.shop.productEdit') : say('proMaterials.shop.productAdd')}
+      </AppText>
+      {locked ? (
+        <AppText variant="caption" tone="danger">
+          {say('proMaterials.shop.productHidden')}
+        </AppText>
+      ) : null}
+      <AppText variant="label" tone="muted">
+        {say('proMaterials.shop.productType')}
+      </AppText>
+      {!parts ? <ActivityIndicator /> : null}
+      {chosen ? <Chip label={partName(chosen)} on onPress={() => (product ? undefined : setPartId(''))} /> : null}
+      {!product || !chosen ? (
+        <>
+          <TextField label={say('proShop.stockSearch')} value={typeQuery} onChangeText={setTypeQuery} />
+          <View style={[styles.wrap, { gap: spacing.sm }]}>
+            {shown.map((p) => (
+              <Chip key={p.partId} label={partName(p)} on={false} onPress={() => setPartId(p.partId)} />
+            ))}
           </View>
-          {item.stocked ? <StatusPill tone={item.isAvailable ? 'success' : 'neutral'} label={say('proShop.stockInList')} /> : null}
+        </>
+      ) : null}
+      <TextField label={say('proMaterials.shop.productName')} value={name} onChangeText={setName} maxLength={120} />
+      <TextField label={say('proMaterials.shop.productBrand')} value={brand} onChangeText={setBrand} maxLength={60} />
+      <TextField label={say('proMaterials.shop.productModel')} value={model} onChangeText={setModel} maxLength={60} />
+      <AppText variant="label" tone="muted">
+        {say('proMaterials.shop.productSpecs')}
+      </AppText>
+      <AppText variant="caption" tone="muted">
+        {say('proMaterials.shop.productSpecsHint')}
+      </AppText>
+      <SpecsEditor rows={specs} onChange={setSpecs} />
+      <TextField label={say('proMaterials.shop.productDesc')} value={description} onChangeText={setDescription} multiline maxLength={500} />
+      <View style={[styles.row, { gap: spacing.md }]}>
+        <View style={{ flex: 1 }}>
+          <TextField label={say('proMaterials.shop.productPrice')} value={price} onChangeText={(v) => setPrice(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" />
         </View>
-      </Pressable>
-      {open ? (
-        <View style={{ gap: spacing.md }}>
-          {item.stocked && item.reservedQty ? (
-            <AppText variant="caption" tone="muted">
-              {say('proShop.stockReserved', { count: item.reservedQty })}
-            </AppText>
-          ) : null}
-          <View style={[styles.row, { gap: spacing.md }]}>
-            <View style={{ flex: 1 }}>
-              <TextField label={say('proShop.stockPrice')} value={price} onChangeText={(v) => { setSaved(false); setPrice(v.replace(/[^0-9.]/g, '')); }} keyboardType="decimal-pad" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <TextField label={`${say('proShop.stockQty')} (${say(`proShop.units.${item.unit}`)})`} value={qty} onChangeText={(v) => { setSaved(false); setQty(v.replace(/[^0-9.]/g, '')); }} keyboardType="decimal-pad" />
-            </View>
+        <View style={{ flex: 1 }}>
+          <TextField label={`${say('proMaterials.shop.productStock')}${chosen ? ` (${say(`proShop.units.${chosen.unit}`)})` : ''}`} value={qty} onChangeText={(v) => setQty(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" />
+        </View>
+      </View>
+      {product && product.reservedQty > 0 ? (
+        <AppText variant="caption" tone="muted">
+          {say('proMaterials.shop.productReserved', { qty: product.reservedQty })}
+        </AppText>
+      ) : null}
+      <View style={[styles.rowBetween, { gap: spacing.md }]}>
+        <AppText style={{ flex: 1 }}>{say('proMaterials.shop.productAvailable')}</AppText>
+        <Toggle value={available} onChange={setAvailable} accessibilityLabel={say('proMaterials.shop.productAvailable')} />
+      </View>
+      <AppText variant="label" tone="muted">
+        {say('proMaterials.shop.productPhotos')}
+      </AppText>
+      <View style={[styles.wrap, { gap: spacing.sm }]}>
+        {keep.map((path) => (
+          <View key={path}>
+            <Image source={{ uri: pro.productPhotoUrl(path) }} style={[styles.photo, { borderRadius: radius.md, backgroundColor: colors.surfaceRaised }]} accessibilityIgnoresInvertColors />
+            <Pressable accessibilityRole="button" accessibilityLabel={say('common.close')} hitSlop={8} onPress={() => setKeep(keep.filter((k) => k !== path))} style={[styles.remove, { backgroundColor: colors.overlay }]}>
+              <X color={colors.onInk} size={14} />
+            </Pressable>
           </View>
-          <TextField label={say('proShop.stockBrand')} value={brand} onChangeText={(v) => { setSaved(false); setBrand(v); }} maxLength={60} />
-          <View style={[styles.rowBetween, { gap: spacing.md }]}>
-            <AppText style={{ flex: 1 }}>{say('proShop.stockAvailable')}</AppText>
-            <Toggle value={available} onChange={(v) => { setSaved(false); setAvailable(v); }} accessibilityLabel={say('proShop.stockAvailable')} />
+        ))}
+        {added.map((p, i) => (
+          <View key={p.uri}>
+            <Image source={{ uri: p.uri }} style={[styles.photo, { borderRadius: radius.md, backgroundColor: colors.surfaceRaised }]} accessibilityIgnoresInvertColors />
+            <Pressable accessibilityRole="button" accessibilityLabel={say('common.close')} hitSlop={8} onPress={() => setAdded(added.filter((_, k) => k !== i))} style={[styles.remove, { backgroundColor: colors.overlay }]}>
+              <X color={colors.onInk} size={14} />
+            </Pressable>
           </View>
-          {error ? (
-            <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
-              {error}
-            </AppText>
-          ) : null}
-          <Button
-            label={saved ? say('proShop.stockSaved') : say('proShop.stockSave')}
-            disabled={!ok}
-            loading={busy}
-            onPress={() =>
-              void act(async () => {
-                await pro.setShopStock(shopId, { partId: item.partId, pricePaise: paise, stockQty: quantity, available, brand: brand.trim() || undefined });
-                setSaved(true);
-              })
-            }
-          />
-          {item.stocked ? (
-            <View style={[styles.row, { gap: spacing.sm }]}>
-              <View style={{ flex: 1 }}>
-                <Button variant="ghost" label={say('proShop.stockHistory')} onPress={() => void act(async () => setHistory(await pro.shopStockHistory(shopId, item.partId)))} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button variant="ghost" label={say('proShop.stockRemove')} disabled={busy || !live} onPress={() => void act(() => pro.removeShopStock(shopId, item.partId))} />
-              </View>
+        ))}
+      </View>
+      {photoCount < 4 ? (
+        <View style={[styles.row, { gap: spacing.sm }]}>
+          {Platform.OS !== 'web' ? (
+            <View style={{ flex: 1 }}>
+              <Button variant="secondary" label={say('proMaterials.shop.productAddPhoto')} icon={<Camera color={colors.primary} size={18} />} onPress={() => void addPhoto('camera')} />
             </View>
           ) : null}
-          {history ? (
-            <View style={{ gap: spacing.xs }}>
-              <AppText variant="label">{say('proShop.historyPrices')}</AppText>
-              {history.prices.length === 0 ? <AppText variant="caption" tone="muted">{say('proShop.historyEmpty')}</AppText> : null}
-              {history.prices.map((p, i) => (
-                <AppText key={`p${i}`} variant="caption" tone="muted">
-                  {new Date(p.at).toLocaleDateString()} · {p.oldPricePaise != null ? `${rupees(p.oldPricePaise)} → ` : ''}
-                  {rupees(p.newPricePaise)}
-                </AppText>
-              ))}
-              <AppText variant="label" style={{ color: colors.text }}>
-                {say('proShop.historyMoves')}
-              </AppText>
-              {history.moves.map((m, i) => (
-                <AppText key={`m${i}`} variant="caption" tone="muted">
-                  {new Date(m.at).toLocaleDateString()} · {say(`proShop.moveKinds.${m.kind}`)} {m.stockDelta > 0 ? '+' : ''}
-                  {m.stockDelta || m.reservedDelta} → {m.stockAfter}
-                </AppText>
-              ))}
-            </View>
-          ) : null}
+          <View style={{ flex: 1 }}>
+            <Button variant="secondary" label={say('proMaterials.shop.productAddPhoto')} icon={<Images color={colors.primary} size={18} />} onPress={() => void addPhoto('library')} />
+          </View>
         </View>
       ) : null}
-    </Card>
+      {denied ? (
+        <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
+          {say('bookings.photos.denied')}
+        </AppText>
+      ) : null}
+      {error ? (
+        <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
+          {error}
+        </AppText>
+      ) : null}
+      <Button label={say('proMaterials.shop.productSave')} disabled={!ok} loading={busy} onPress={() => void save()} />
+      {product ? (
+        <View style={[styles.row, { gap: spacing.sm }]}>
+          <View style={{ flex: 1 }}>
+            <Button variant="ghost" label={say('proShop.stockHistory')} disabled={busy} onPress={() => void pro.shopProductHistory(shop.id, product.id).then(setHistory, (e) => setError(say(getBookingErrorMessageKey(e))))} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button variant="ghost" label={say('proMaterials.shop.productRemove')} disabled={busy || locked} onPress={() => void remove()} />
+          </View>
+        </View>
+      ) : null}
+      {history ? <ProductHistory history={history} /> : null}
+      <Button variant="ghost" label={say('common.close')} disabled={busy} onPress={() => void onDone()} />
+    </View>
   );
 }
 
@@ -347,5 +514,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap' },
+  thumb: { width: 56, height: 56, borderRadius: 8 },
+  photo: { width: 84, height: 84 },
+  remove: { position: 'absolute', top: 4, right: 4, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, minHeight: 40 },
 });

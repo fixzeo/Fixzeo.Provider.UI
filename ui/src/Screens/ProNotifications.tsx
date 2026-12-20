@@ -123,6 +123,11 @@ function textFor(n: AppNotification, say: Say): string {
       return say(`notif.repairUpdate.${str('status')}`);
     case 'business_status':
       return say(`notif.businessStatus.${str('status')}`, { name: str('name') });
+    case 'material_approval':
+      return say(str('source') === 'local' ? 'notif.materialApproval.local' : 'notif.materialApproval.partner');
+    case 'material_decision':
+      if (str('result') !== 'approved') return say('notif.materialDecision.declined');
+      return say(str('source') === 'local' ? 'notif.materialDecision.approvedLocal' : 'notif.materialDecision.approved');
   }
 }
 
