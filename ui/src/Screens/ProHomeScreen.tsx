@@ -818,9 +818,30 @@ function CurrentJob({
   // What the customer pays in cash: the bill plus the priority fee they added.
   const billTotal = job.estimatePaise != null ? job.estimatePaise + job.priorityPaise : 0;
   const inspection = job.jobType === 'diagnose_and_fix';
+  // A Direct Service is one visit at a fixed price: there is no "another day" for it, whatever the reason.
+  const canExtend = job.jobType !== 'quick_fix' && job.extension?.status !== 'pending';
   // An appliance out at a workshop is finished by handing it back, not by "work done".
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const canFinish = job.status === 'started' && (!inspection || job.caseStatus === 'approved') && !workshopOpen;
+  // Direct Service: the work cannot be marked done while a material is unsettled (the server refuses it too).
+  const [unresolved, setUnresolved] = useState(0);
+  const watchMaterials = job.jobType === 'quick_fix' && job.status === 'started';
+  useEffect(() => {
+    if (!watchMaterials) return;
+    let live = true;
+    const read = () =>
+      pro.caseMaterials(job.caseId).then(
+        (m) => live && setUnresolved(m?.unresolved ?? 0),
+        () => undefined,
+      );
+    void read();
+    const timer = setInterval(() => void read(), 10_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [pro, job.caseId, watchMaterials]);
+  const materialsBlock = watchMaterials && unresolved > 0;
   // The customer sees the expert on a map while they are on the way, while this screen is open.
   const sharing = useShareLocation(job.status === 'en_route', pro.pingLocation);
   const [returning, setReturning] = useState(false);
@@ -1042,7 +1063,12 @@ function CurrentJob({
         {canFinish && ask === 'done' ? (
           <ConfirmRow text={t('pro.workDoneConfirm')} yes={t('pro.workDoneYes')} busy={busy} onYes={() => void advance('work_done')} onNo={() => setAsk(null)} />
         ) : canFinish ? (
-          <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} onPress={() => setAsk('done')} />
+          <Button size="large" label={t('pro.workDone')} icon={<Check color={colors.onPrimary} size={20} />} disabled={materialsBlock} onPress={() => setAsk('done')} />
+        ) : null}
+        {canFinish && materialsBlock ? (
+          <AppText variant="caption" tone="danger" align="center" accessibilityLiveRegion="polite">
+            {(t as unknown as (k: string) => string)('proMaterials.workBlocked')}
+          </AppText>
         ) : null}
         {canFinish && job.extension?.status === 'pending' ? (
           <View style={{ gap: spacing.xs }}>
@@ -1057,9 +1083,9 @@ function CurrentJob({
             {t('pro.extend.declined')}
           </AppText>
         ) : null}
-        {canFinish && (job.extension?.status !== 'pending' || (inspection && job.caseStatus === 'approved')) ? (
+        {canFinish && (canExtend || (inspection && job.caseStatus === 'approved')) ? (
           <View style={{ gap: spacing.sm }}>
-            {job.extension?.status !== 'pending' ? <Button variant="secondary" label={t('pro.extend.open')} onPress={() => setExtending(true)} /> : null}
+            {canExtend ? <Button variant="secondary" label={t('pro.extend.open')} onPress={() => setExtending(true)} /> : null}
             {inspection && job.caseStatus === 'approved' ? <Button variant="secondary" label={t('pro.quote.edit')} onPress={() => setQuoting(true)} /> : null}
           </View>
         ) : null}

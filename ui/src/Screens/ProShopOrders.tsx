@@ -4,7 +4,7 @@ import { useLanguage, useTranslation } from '@fixzeo/i18n';
 import { formatRupees } from '@fixzeo/shared';
 import { AppText, Button, Card, StatusPill, TextField, Toggle, useTheme, type PillTone } from '@fixzeo/ui';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 
 type Say = (key: string, options?: Record<string, unknown>) => string;
 
@@ -88,6 +88,16 @@ export function ShopOrders({ shop }: { shop: MyShop }) {
             .map((i) => (
               <OrderItem key={i.id} item={i} busy={busy} act={act} />
             ))}
+          {o.items.some((i) => i.status === 'awaiting_shop' && !i.approvalNeeded) ? (
+            <View style={[styles.row, { gap: spacing.sm }]}>
+              <View style={{ flex: 1 }}>
+                <Button label={say('proMaterials.shop.acceptAll')} loading={busy === `a${o.orderId}`} onPress={() => void act(`a${o.orderId}`, () => pro.acceptOrder(o.orderId))} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button variant="secondary" label={say('proMaterials.shop.rejectAll')} loading={busy === `x${o.orderId}`} onPress={() => void act(`x${o.orderId}`, () => pro.rejectOrder(o.orderId))} />
+              </View>
+            </View>
+          ) : null}
           {o.items.some((i) => i.status === 'reserved') ? (
             <Button label={say('proMaterials.shop.markReady')} loading={busy === o.orderId} onPress={() => void act(o.orderId, () => pro.markOrderReady(o.orderId))} />
           ) : null}
@@ -120,6 +130,19 @@ function OrderItem({ item, busy, act }: { item: ShopOrderItem; busy: string | nu
           <AppText variant="bodyStrong">
             {name} × {item.qtyNeeded} {unit}
           </AppText>
+          {item.productName ? (
+            <View style={[styles.row, { gap: spacing.sm }]}>
+              {item.photo ? <Image source={{ uri: pro.productPhotoUrl(item.photo) }} style={{ width: 56, height: 56, borderRadius: radius.md, backgroundColor: colors.surfaceRaised }} accessibilityIgnoresInvertColors /> : null}
+              <AppText variant="caption" style={{ flex: 1 }}>
+                {say('proMaterials.shop.orderProduct', { name: [item.productName, item.brand, item.model].filter(Boolean).join(' · ') })}
+              </AppText>
+            </View>
+          ) : null}
+          {item.needNote ? (
+            <AppText variant="caption" tone="muted">
+              {item.needNote}
+            </AppText>
+          ) : null}
           {item.unitPricePaise != null ? (
             <AppText variant="caption" tone="muted">
               {say('proMaterials.shop.unitPrice', { amount: formatRupees(item.unitPricePaise) })}
