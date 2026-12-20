@@ -38,6 +38,13 @@
       "expo-secure-store",
       "expo-localization",
       [
+        "expo-notifications",
+        {
+          "color": "#1D3B6F",
+          "defaultChannel": "default"
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Fixzeo shares your location with the customer while you are on the way to a job."
