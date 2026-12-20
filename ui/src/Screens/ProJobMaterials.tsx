@@ -101,6 +101,8 @@ export function JobMaterials({ job }: { job: ProJob }) {
   const [needOpen, setNeedOpen] = useState<string | null>(null);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [noSupply, setNoSupply] = useState<string | null>(null);
+  const [noSupplyReason, setNoSupplyReason] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -384,6 +386,29 @@ export function JobMaterials({ job }: { job: ProJob }) {
                       );
                     })
                 : null}
+              {needsCheck(s) ? (
+                noSupply === s.shopId ? (
+                  <View style={{ gap: spacing.sm }}>
+                    <TextField label={say('proMaterials.cannotSupplyReason')} value={noSupplyReason} onChangeText={setNoSupplyReason} maxLength={200} />
+                    <Button
+                      variant="secondary"
+                      label={say('proMaterials.cannotSupplySend')}
+                      disabled={noSupplyReason.trim().length < 3}
+                      loading={busy === `ns${s.shopId}`}
+                      onPress={() =>
+                        void act(`ns${s.shopId}`, async () => {
+                          for (const i of itemsFor(s)) await pro.reportShopCannotSupply(i.id, s.shopId, noSupplyReason.trim());
+                          setNoSupply(null);
+                          setNoSupplyReason('');
+                          setMode('list');
+                        })
+                      }
+                    />
+                  </View>
+                ) : (
+                  <Button variant="ghost" label={say('proMaterials.cannotSupply')} onPress={() => setNoSupply(s.shopId)} />
+                )
+              ) : null}
               {needsCheck(s) ? <Chip label={say('proMaterials.confirmProduct')} on={confirmed[s.shopId] === true} onPress={() => setConfirmed({ ...confirmed, [s.shopId]: !confirmed[s.shopId] })} /> : null}
               {direct && s.fulfilmentOptions.includes('delivery') ? (
                 <View style={[styles.row, { gap: spacing.sm }]}>
@@ -481,7 +506,7 @@ export function JobMaterials({ job }: { job: ProJob }) {
             </View>
           ) : null}
           {waiting.length > 0 ? <Button label={say('proMaterials.chooseShop')} onPress={() => void openShops('nearest')} /> : null}
-          {direct && live && (waiting.length > 0 || data?.blockedByStaff) ? <NoOption jobId={job.jobId} blockedByStaff={data?.blockedByStaff === true} act={act} busy={busy} /> : null}
+          {direct && live && (unresolved > 0 || data?.blockedByStaff) ? <NoOption jobId={job.jobId} blockedByStaff={data?.blockedByStaff === true} act={act} busy={busy} /> : null}
           {live ? (
             <Button variant="secondary" label={say('proMaterials.add')} icon={<Plus color={colors.primary} size={18} />} onPress={() => void openAdding()} />
           ) : null}
